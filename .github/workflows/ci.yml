@@ -108,7 +108,7 @@ jobs:
       - run: npm test -- --coverage
         working-directory: backend
       - name: Publier le rapport de couverture
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: backend-coverage
           path: backend/coverage
@@ -129,7 +129,7 @@ jobs:
       - run: npm run build
         working-directory: frontend
       - name: Publier le build frontend (livrable)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-dist
           path: frontend/dist
