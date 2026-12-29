@@ -1,16 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { CalendarCheckIcon, CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
 
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import Avatar from "../../components/common/Avatar";
+import EmptyState from "../../components/common/EmptyState";
+import FavoriteButton from "../../components/common/FavoriteButton";
+import Loading from "../../components/common/Loading";
+import Message from "../../components/common/Message";
+import Rating from "../../components/common/Rating";
+import useFavorites from "../../hooks/useFavorites";
 import api from "../../services/api";
-
-const menu = [
-  { label: "Tableau de bord", path: "/patient/dashboard", icon: "⌂" },
-  { label: "Rechercher un médecin", path: "/patient/medecins", icon: "＋" },
-  { label: "Mes rendez-vous", path: "/patient/rendez-vous", icon: "□" },
-  { label: "Mon profil", path: "/patient/profil", icon: "○" },
-];
+import {
+  formatAddress,
+  formatDate,
+  formatLongDate,
+  formatPrice,
+  formatTime,
+  getDateParts,
+  toIsoDate,
+} from "../../utils/format";
 
 const REASON_LABELS = {
   consultation: "Consultation générale",
@@ -19,52 +28,34 @@ const REASON_LABELS = {
   urgent: "Douleur ou urgence relative",
 };
 
-const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
-
-// Format local (pas toISOString) : évite un décalage de date selon le
-// fuseau horaire, contrairement à une conversion en UTC.
-const toIsoDate = (date) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
-
-const formatTime = (time) => time.replace(":", " h ");
-
-const renderStars = (rating) => "★".repeat(rating) + "☆".repeat(5 - rating);
+const LAST_WEEK_INDEX = 7; // réservation possible jusqu'à 8 semaines à l'avance
 
 function AppointmentBooking() {
   const { doctorId } = useParams();
   const [searchParams] = useSearchParams();
-  // Présent uniquement quand on arrive depuis "Replanifier" (Mes rendez-vous) :
-  // même parcours de sélection date/horaire, mais on modifie un rendez-vous
-  // existant au lieu d'en créer un nouveau.
+  // Présent uniquement quand on arrive depuis "Déplacer" : même parcours,
+  // mais on modifie un rendez-vous existant au lieu d'en créer un.
   const rescheduleId = searchParams.get("replanifier");
 
-  const dateOptions = useMemo(() => {
-    return Array.from({ length: 7 }, (_, index) => {
-      const date = new Date();
-      date.setDate(date.getDate() + index);
-
-      return {
-        iso: toIsoDate(date),
-        weekday: capitalize(date.toLocaleDateString("fr-FR", { weekday: "short" })),
-        day: date.getDate(),
-        month: capitalize(date.toLocaleDateString("fr-FR", { month: "short" })),
-      };
-    });
-  }, []);
+  const [weekIndex, setWeekIndex] = useState(0);
+  const dates = useMemo(
+    () =>
+      Array.from({ length: 7 }, (_, index) => {
+        const date = new Date();
+        date.setDate(date.getDate() + weekIndex * 7 + index);
+        return toIsoDate(date);
+      }),
+    [weekIndex],
+  );
 
   const [doctor, setDoctor] = useState(null);
   const [isLoadingDoctor, setIsLoadingDoctor] = useState(true);
-  const [doctorError, setDoctorError] = useState("");
-
   const [reviews, setReviews] = useState([]);
 
-  const [selectedDate, setSelectedDate] = useState(dateOptions[0].iso);
+  const [selectedDate, setSelectedDate] = useState(dates[0]);
   const [slots, setSlots] = useState([]);
   const [isLoadingSlots, setIsLoadingSlots] = useState(true);
+  const [slotsError, setSlotsError] = useState("");
   const [selectedTime, setSelectedTime] = useState(null);
 
   const [reasonType, setReasonType] = useState("consultation");
@@ -72,325 +63,333 @@ function AppointmentBooking() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
-  const [confirmed, setConfirmed] = useState(null);
+  const [isBooked, setIsBooked] = useState(false);
+
+  const { isFavorite, toggle: toggleFavorite, error: favoritesError } = useFavorites();
 
   useEffect(() => {
-    const loadDoctor = async () => {
-      setIsLoadingDoctor(true);
-      setDoctorError("");
+    api
+      .get(`/doctors/${doctorId}`)
+      .then((response) => setDoctor(response.data.doctor))
+      .catch(() => setDoctor(null))
+      .finally(() => setIsLoadingDoctor(false));
 
-      try {
-        const response = await api.get(`/doctors/${doctorId}`);
-        setDoctor(response.data.doctor);
-      } catch {
-        setDoctorError("Ce médecin est introuvable ou n'est plus disponible.");
-      } finally {
-        setIsLoadingDoctor(false);
-      }
-    };
-
-    loadDoctor();
+    api
+      .get(`/doctors/${doctorId}/reviews`)
+      .then((response) => setReviews(response.data.reviews))
+      .catch(() => setReviews([]));
   }, [doctorId]);
 
   useEffect(() => {
-    const loadReviews = async () => {
-      try {
-        const response = await api.get(`/doctors/${doctorId}/reviews`);
-        setReviews(response.data.reviews);
-      } catch {
-        setReviews([]);
-      }
-    };
+    let isCurrent = true;
 
-    loadReviews();
-  }, [doctorId]);
-
-  useEffect(() => {
     const loadSlots = async () => {
       setIsLoadingSlots(true);
       setSelectedTime(null);
+      setSlotsError("");
 
       try {
         const response = await api.get(`/doctors/${doctorId}/availability`, {
           params: { date: selectedDate },
         });
-        setSlots(response.data.slots);
+        if (isCurrent) setSlots(response.data.slots);
       } catch {
+        if (!isCurrent) return;
         setSlots([]);
+        setSlotsError("Impossible de charger les créneaux. Choisissez un autre jour ou réessayez.");
       } finally {
-        setIsLoadingSlots(false);
+        if (isCurrent) setIsLoadingSlots(false);
       }
     };
 
     loadSlots();
+
+    // En cliquant vite d'un jour à l'autre, seule la dernière réponse compte.
+    return () => {
+      isCurrent = false;
+    };
   }, [doctorId, selectedDate]);
+
+  const changeWeek = (offset) => {
+    const nextIndex = weekIndex + offset;
+    const firstDay = new Date();
+    firstDay.setDate(firstDay.getDate() + nextIndex * 7);
+
+    setWeekIndex(nextIndex);
+    setSelectedDate(toIsoDate(firstDay));
+  };
 
   const handleConfirm = async () => {
     setSubmitError("");
     setIsSubmitting(true);
 
-    const reason = note.trim()
-      ? `${REASON_LABELS[reasonType]} - ${note.trim()}`
-      : REASON_LABELS[reasonType];
+    const booking = {
+      scheduledOn: selectedDate,
+      startTime: selectedTime,
+      reason: [REASON_LABELS[reasonType], note.trim()].filter(Boolean).join(" - "),
+    };
 
     try {
       if (rescheduleId) {
-        await api.patch(`/appointments/${rescheduleId}/reschedule`, {
-          scheduledOn: selectedDate,
-          startTime: selectedTime,
-          reason,
-        });
+        await api.patch(`/appointments/${rescheduleId}/reschedule`, booking);
       } else {
-        await api.post("/appointments", {
-          doctorId: Number(doctorId),
-          scheduledOn: selectedDate,
-          startTime: selectedTime,
-          reason,
-        });
+        await api.post("/appointments", { doctorId: Number(doctorId), ...booking });
       }
 
-      setConfirmed({ date: selectedDate, time: selectedTime });
+      setIsBooked(true);
     } catch (error) {
       setSubmitError(
-        error.response?.data?.message ||
-          (rescheduleId
-            ? "La replanification a échoué. Veuillez réessayer."
-            : "La réservation a échoué. Veuillez réessayer."),
+        error.response?.data?.message || "La réservation a échoué. Veuillez réessayer.",
       );
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const pageTitle = rescheduleId ? "Replanifier le rendez-vous" : "Réserver un rendez-vous";
+  const pageTitle = rescheduleId ? "Déplacer mon rendez-vous" : "Prendre rendez-vous";
 
   if (isLoadingDoctor) {
     return (
-      <DashboardLayout
-        role="Espace patient"
-        title={pageTitle}
-        subtitle="Choisissez une date et un horaire disponibles."
-        menu={menu}
-      >
-        <p className="route-loading">Chargement…</p>
+      <DashboardLayout title={pageTitle}>
+        <Loading />
       </DashboardLayout>
     );
   }
 
-  if (doctorError || !doctor) {
+  if (!doctor) {
     return (
-      <DashboardLayout
-        role="Espace patient"
-        title={pageTitle}
-        subtitle="Choisissez une date et un horaire disponibles."
-        menu={menu}
-      >
-        <div className="form-message error" role="alert">
-          {doctorError}
-        </div>
+      <DashboardLayout title={pageTitle}>
+        <Message>Ce médecin est introuvable ou n’est plus disponible.</Message>
+        <Link to="/patient/medecins" className="button button-secondary">
+          Chercher un autre médecin
+        </Link>
       </DashboardLayout>
     );
   }
 
-  const selectedDateOption = dateOptions.find((option) => option.iso === selectedDate);
+  if (isBooked) {
+    return (
+      <DashboardLayout title={rescheduleId ? "Rendez-vous déplacé" : "Demande envoyée"}>
+        <section className="panel" role="status">
+          <EmptyState
+            icon={CalendarCheckIcon}
+            title={`${formatLongDate(selectedDate)} à ${formatTime(selectedTime)}, avec ${doctor.full_name}`}
+            action={
+              <Link to="/patient/rendez-vous" className="button button-primary">
+                Voir mes rendez-vous
+              </Link>
+            }
+          >
+            Le créneau vous est réservé. Vous recevrez une notification dès que le médecin
+            l’aura confirmé.
+          </EmptyState>
+        </section>
+      </DashboardLayout>
+    );
+  }
 
   return (
-    <DashboardLayout
-      role="Espace patient"
-      title={pageTitle}
-      subtitle="Choisissez une date et un horaire disponibles."
-      menu={menu}
-    >
-      {confirmed && (
-        <div className="booking-success">
-          {rescheduleId ? "Rendez-vous replanifié avec le" : "Rendez-vous confirmé avec le"}{" "}
-          {doctor.full_name} pour le{" "}
-          {capitalize(
-            new Date(`${confirmed.date}T00:00:00`).toLocaleDateString("fr-FR", {
-              day: "numeric",
-              month: "long",
-              year: "numeric",
-            }),
-          )}{" "}
-          à {formatTime(confirmed.time)}.
-        </div>
-      )}
+    <DashboardLayout title={pageTitle}>
+      <Message>{favoritesError}</Message>
 
-      {!confirmed && (
-        <section className="booking-grid">
-          <article className="dashboard-panel">
-            <div className="booking-doctor">
+      <div className="split-layout">
+        <section className="panel">
+          <div className="booking-doctor">
+            <div className="person">
               <Avatar
                 avatarUrl={doctor.avatar_url}
                 firstname={doctor.firstname}
                 lastname={doctor.lastname}
                 size="large"
               />
-
               <div>
                 <h2>{doctor.full_name}</h2>
-                <p>{doctor.specialty || "Spécialité non renseignée"}</p>
-                <span>
-                  {doctor.average_rating
-                    ? `★★★★★ ${doctor.average_rating} · ${doctor.city || ""}`
-                    : doctor.city || ""}
-                </span>
+                <span>{doctor.specialty || "Spécialité non renseignée"}</span>
+                {doctor.average_rating && (
+                  <span className="rating-summary">
+                    <Rating value={Number(doctor.average_rating)} />
+                    {Number(doctor.average_rating).toLocaleString("fr-FR")}
+                  </span>
+                )}
               </div>
             </div>
 
-            <div className="booking-section">
-              <h3>1. Sélectionnez une date</h3>
+            <FavoriteButton
+              isFavorite={isFavorite(doctor.doctor_id)}
+              doctorName={doctor.full_name}
+              onToggle={() => toggleFavorite(doctor, isFavorite(doctor.doctor_id))}
+            />
+          </div>
 
-              <div className="date-cards">
-                {dateOptions.map((option) => (
+          {doctor.biography && <p className="booking-biography">{doctor.biography}</p>}
+
+          <div className="booking-section">
+            <div className="booking-section-heading">
+              <h3>Quel jour ?</h3>
+              <div>
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => changeWeek(-1)}
+                  disabled={weekIndex === 0}
+                  aria-label="Semaine précédente"
+                >
+                  <CaretLeftIcon size={20} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => changeWeek(1)}
+                  disabled={weekIndex === LAST_WEEK_INDEX}
+                  aria-label="Semaine suivante"
+                >
+                  <CaretRightIcon size={20} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            <div className="date-options">
+              {dates.map((date) => {
+                const { weekday, day, month } = getDateParts(date);
+
+                return (
                   <button
                     type="button"
-                    key={option.iso}
-                    className={selectedDate === option.iso ? "selected" : ""}
-                    onClick={() => setSelectedDate(option.iso)}
+                    key={date}
+                    aria-pressed={selectedDate === date}
+                    aria-label={formatLongDate(date)}
+                    onClick={() => setSelectedDate(date)}
                   >
-                    <span>{option.weekday}</span>
-                    <strong>{option.day}</strong>
-                    <small>{option.month}</small>
+                    <span>{weekday}</span>
+                    <strong>{day}</strong>
+                    <span>{month}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="booking-section">
+            <h3>À quelle heure ?</h3>
+
+            <Message>{slotsError}</Message>
+
+            {isLoadingSlots ? (
+              <p role="status">Chargement des créneaux…</p>
+            ) : slots.length === 0 ? (
+              !slotsError && <p role="status">Aucun créneau libre ce jour-là. Essayez un autre jour.</p>
+            ) : (
+              <div className="time-options">
+                {slots.map((time) => (
+                  <button
+                    type="button"
+                    key={time}
+                    aria-pressed={selectedTime === time}
+                    onClick={() => setSelectedTime(time)}
+                  >
+                    {formatTime(time)}
                   </button>
                 ))}
               </div>
-            </div>
+            )}
+          </div>
 
-            <div className="booking-section">
-              <h3>2. Sélectionnez un horaire</h3>
+          <div className="booking-section form">
+            <h3>Pour quelle raison ?</h3>
 
-              {isLoadingSlots ? (
-                <p>Chargement des créneaux…</p>
-              ) : slots.length === 0 ? (
-                <p>Aucun créneau disponible à cette date.</p>
-              ) : (
-                <div className="time-grid">
-                  {slots.map((time) => (
-                    <button
-                      type="button"
-                      key={time}
-                      className={selectedTime === time ? "selected" : ""}
-                      onClick={() => setSelectedTime(time)}
-                    >
-                      {formatTime(time)}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="booking-section">
-              <h3>3. Motif de consultation</h3>
-
+            <div className="form-group">
               <label htmlFor="booking-reason-type">Type de consultation</label>
               <select
                 id="booking-reason-type"
                 value={reasonType}
                 onChange={(event) => setReasonType(event.target.value)}
               >
-                <option value="consultation">Consultation générale</option>
-                <option value="follow-up">Consultation de suivi</option>
-                <option value="certificate">Certificat médical</option>
-                <option value="urgent">Douleur ou urgence relative</option>
+                {Object.entries(REASON_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
               </select>
+            </div>
 
-              <label htmlFor="booking-note">Précisions (facultatif)</label>
+            <div className="form-group">
+              <label htmlFor="booking-note">Précisions pour le médecin (facultatif)</label>
+              {/* La colonne motif fait 255 caractères, type de consultation compris. */}
               <textarea
                 id="booking-note"
-                placeholder="Vous pouvez apporter des précisions au médecin..."
-                rows="4"
+                rows="3"
+                maxLength={200}
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
               />
             </div>
+          </div>
 
-            {reviews.length > 0 && (
-              <div className="booking-section">
-                <h3>Avis des patients</h3>
+          {reviews.length > 0 && (
+            <div className="booking-section">
+              <h3>Avis des patients</h3>
 
-                <div className="review-list">
-                  {reviews.map((review) => (
-                    <div className="review-item" key={review.id}>
-                      <div>
-                        <strong>
-                          {review.firstname} {review.lastname[0]}.
-                        </strong>
-                        <span className="review-rating-display">
-                          {renderStars(review.rating)}
-                        </span>
-                      </div>
-
-                      {review.comment && <p>{review.comment}</p>}
+              <ul className="review-list">
+                {reviews.map((review) => (
+                  <li key={review.id}>
+                    <div>
+                      <strong>
+                        {review.firstname} {review.lastname[0]}.
+                      </strong>
+                      <Rating value={review.rating} />
                     </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </article>
-
-          <aside className="dashboard-panel booking-summary">
-            <h2>Résumé du rendez-vous</h2>
-
-            <div>
-              <span>Professionnel</span>
-              <strong>{doctor.full_name}</strong>
+                    {review.comment && <p>{review.comment}</p>}
+                  </li>
+                ))}
+              </ul>
             </div>
-
-            <div>
-              <span>Spécialité</span>
-              <strong>{doctor.specialty || "—"}</strong>
-            </div>
-
-            <div>
-              <span>Date</span>
-              <strong>
-                {selectedDateOption
-                  ? `${selectedDateOption.day} ${selectedDateOption.month}`
-                  : "—"}
-              </strong>
-            </div>
-
-            <div>
-              <span>Horaire</span>
-              <strong>{selectedTime ? formatTime(selectedTime) : "—"}</strong>
-            </div>
-
-            <div>
-              <span>Lieu</span>
-              <strong>{doctor.city || "—"}</strong>
-            </div>
-
-            <div>
-              <span>Tarif</span>
-              <strong>
-                {doctor.consultation_price ? `${Number(doctor.consultation_price)} €` : "—"}
-              </strong>
-            </div>
-
-            {submitError && (
-              <div className="form-message error" role="alert">
-                {submitError}
-              </div>
-            )}
-
-            <button
-              type="button"
-              className="primary-dashboard-button"
-              onClick={handleConfirm}
-              disabled={!selectedTime || isSubmitting}
-            >
-              {isSubmitting
-                ? "Confirmation…"
-                : rescheduleId
-                  ? "Replanifier le rendez-vous"
-                  : "Confirmer le rendez-vous"}
-            </button>
-
-            <p>Aucun paiement ne sera effectué lors de la réservation.</p>
-          </aside>
+          )}
         </section>
-      )}
+
+        <aside className="panel booking-summary">
+          <h2>Récapitulatif</h2>
+
+          <dl className="definition-list">
+            <div>
+              <dt>Médecin</dt>
+              <dd>{doctor.full_name}</dd>
+            </div>
+            <div>
+              <dt>Date</dt>
+              <dd>{formatDate(selectedDate)}</dd>
+            </div>
+            <div>
+              <dt>Heure</dt>
+              <dd>{selectedTime ? formatTime(selectedTime) : "À choisir"}</dd>
+            </div>
+            <div>
+              <dt>Adresse</dt>
+              <dd>{formatAddress(doctor) || "Non renseignée"}</dd>
+            </div>
+            <div>
+              <dt>Tarif</dt>
+              <dd>{formatPrice(doctor.consultation_price) || "Non renseigné"}</dd>
+            </div>
+          </dl>
+
+          <Message>{submitError}</Message>
+
+          <button
+            type="button"
+            className="button button-primary"
+            onClick={handleConfirm}
+            disabled={!selectedTime || isSubmitting}
+          >
+            {isSubmitting
+              ? "Envoi…"
+              : rescheduleId
+                ? "Déplacer le rendez-vous"
+                : "Confirmer le rendez-vous"}
+          </button>
+
+          <p className="form-hint">Aucun paiement n’est demandé lors de la réservation.</p>
+        </aside>
+      </div>
     </DashboardLayout>
   );
 }

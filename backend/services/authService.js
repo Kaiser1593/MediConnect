@@ -14,6 +14,8 @@ const appointmentModel = require("../models/appointmentModel");
 const reviewModel = require("../models/reviewModel");
 const notificationModel = require("../models/notificationModel");
 const passwordResetModel = require("../models/passwordResetModel");
+const favoriteModel = require("../models/favoriteModel");
+const documentModel = require("../models/documentModel");
 const { generateToken } = require("../utils/generateToken");
 const { logSecurityEvent } = require("../utils/logger");
 const { hashPassword, comparePassword } = require("../utils/hashPassword");
@@ -254,6 +256,8 @@ const exportPersonalData = async ({ userId, role }) => {
   let profile = null;
   let appointments = [];
   let reviews = [];
+  let favorites = [];
+  let documents = [];
 
   if (role === "patient") {
     profile = await patientModel.getProfileByUserId(userId);
@@ -262,6 +266,8 @@ const exportPersonalData = async ({ userId, role }) => {
     if (patient) {
       appointments = await appointmentModel.getAllByPatientId(patient.id);
       reviews = await reviewModel.getByPatientId(patient.id);
+      favorites = await favoriteModel.getByPatientId(patient.id);
+      documents = await documentModel.getByPatientId(patient.id);
     }
   } else if (role === "doctor") {
     profile = await doctorModel.getOwnProfile(userId);
@@ -280,6 +286,8 @@ const exportPersonalData = async ({ userId, role }) => {
     profile,
     appointments,
     reviews,
+    favorites,
+    documents,
     notifications,
   };
 };
@@ -314,6 +322,11 @@ const deleteAccount = async ({
       city: null,
       postalCode: null,
     });
+
+    // Une liste de médecins suivis reste une donnée personnelle, sans
+    // utilité pour l'autre partie. Les documents, eux, relèvent du suivi
+    // médical et sont conservés comme les rendez-vous.
+    await favoriteModel.removeAllByUserId(userId);
   } else if (role === "doctor") {
     const current = await doctorModel.getOwnProfile(userId);
 

@@ -7,11 +7,15 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import api from "../../services/api";
+import Message from "./Message";
 import useAuth from "../../hooks/useAuth";
+import useConfirm from "../../hooks/useConfirm";
+import { saveBlob } from "../../utils/download";
 
 function RgpdActions() {
   const { logout } = useAuth();
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const [isExporting, setIsExporting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState("");
@@ -23,18 +27,11 @@ function RgpdActions() {
     try {
       const response = await api.get("/auth/me/export");
 
-      // Téléchargement déclenché côté navigateur : le fichier ne transite
-      // jamais par un stockage intermédiaire, juste par la mémoire du
-      // navigateur avant d'être proposé en enregistrement.
-      const blob = new Blob([JSON.stringify(response.data, null, 2)], {
-        type: "application/json",
-      });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "mediconnect-donnees-personnelles.json";
-      link.click();
-      URL.revokeObjectURL(url);
+      // Le fichier ne transite que par la mémoire du navigateur.
+      saveBlob(
+        new Blob([JSON.stringify(response.data, null, 2)], { type: "application/json" }),
+        "mediconnect-donnees-personnelles.json",
+      );
     } catch {
       setError("Impossible d'exporter vos données pour le moment.");
     } finally {
@@ -43,13 +40,13 @@ function RgpdActions() {
   };
 
   const handleDelete = async () => {
-    if (
-      !window.confirm(
-        "Supprimer définitivement votre compte ? Vos informations personnelles seront anonymisées et vous serez déconnecté. Cette action est irréversible.",
-      )
-    ) {
-      return;
-    }
+    const isConfirmed = await confirm({
+      title: "Supprimer votre compte ?",
+      message:
+        "Vos informations personnelles seront anonymisées et vous serez déconnecté. Cette action est irréversible.",
+      confirmLabel: "Supprimer mon compte",
+    });
+    if (!isConfirmed) return;
 
     setError("");
     setIsDeleting(true);
@@ -65,24 +62,24 @@ function RgpdActions() {
   };
 
   return (
-    <section className="dashboard-panel rgpd-panel">
-      <h2>Confidentialité et données personnelles</h2>
-      <p>
+    <section className="panel">
+      <div className="panel-heading">
+        <div>
+          <h2>Mes données personnelles</h2>
+          <p>
         Conformément au RGPD, vous pouvez récupérer une copie de vos données
         personnelles ou demander la suppression de votre compte à tout
         moment.
       </p>
-
-      {error && (
-        <div className="form-message error" role="alert">
-          {error}
         </div>
-      )}
+      </div>
 
-      <div className="rgpd-actions">
+      <Message>{error}</Message>
+
+      <div className="row-actions">
         <button
           type="button"
-          className="secondary-dashboard-button"
+          className="button button-secondary"
           onClick={handleExport}
           disabled={isExporting}
         >
@@ -91,7 +88,7 @@ function RgpdActions() {
 
         <button
           type="button"
-          className="danger-dashboard-button"
+          className="button button-quiet-danger"
           onClick={handleDelete}
           disabled={isDeleting}
         >

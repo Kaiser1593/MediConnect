@@ -1,34 +1,20 @@
 import { useEffect, useState } from "react";
+import { TrashIcon } from "@phosphor-icons/react";
 
 import DashboardLayout from "../../components/layout/DashboardLayout";
+import Loading from "../../components/common/Loading";
+import Message from "../../components/common/Message";
 import api from "../../services/api";
+import { formatTime } from "../../utils/format";
 
-const menu = [
-  { label: "Tableau de bord", path: "/doctor/dashboard", icon: "⌂" },
-  { label: "Mon agenda", path: "/doctor/agenda", icon: "□" },
-  { label: "Mes patients", path: "/doctor/patients", icon: "○" },
-  { label: "Disponibilités", path: "/doctor/disponibilites", icon: "＋" },
-  { label: "Mon profil", path: "/doctor/profil", icon: "⚙" },
-];
-
-const WEEKDAYS = [
-  { value: 1, label: "Lundi" },
-  { value: 2, label: "Mardi" },
-  { value: 3, label: "Mercredi" },
-  { value: 4, label: "Jeudi" },
-  { value: 5, label: "Vendredi" },
-  { value: 6, label: "Samedi" },
-  { value: 7, label: "Dimanche" },
-];
-
-const formatTime = (time) => time.slice(0, 5).replace(":", " h ");
+// L'indice + 1 correspond au jour en base (1 = lundi ... 7 = dimanche).
+const WEEKDAYS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
 
 function DoctorAvailabilities() {
   const [availabilities, setAvailabilities] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [deletingId, setDeletingId] = useState(null);
-
   const [formData, setFormData] = useState({
     weekday: "1",
     startTime: "09:00",
@@ -36,26 +22,15 @@ function DoctorAvailabilities() {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // reloadIndex change relance l'effet : c'est ainsi que handleSubmit
-  // déclenche un nouveau chargement après l'ajout d'un créneau.
+  // Incrémenté après un ajout pour relancer le chargement.
   const [reloadIndex, setReloadIndex] = useState(0);
 
   useEffect(() => {
-    const loadAvailabilities = async () => {
-      setIsLoading(true);
-      setError("");
-
-      try {
-        const response = await api.get("/doctors/me/availabilities");
-        setAvailabilities(response.data.availabilities);
-      } catch {
-        setError("Impossible de charger vos disponibilités.");
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    loadAvailabilities();
+    api
+      .get("/doctors/me/availabilities")
+      .then((response) => setAvailabilities(response.data.availabilities))
+      .catch(() => setError("Impossible de charger vos disponibilités."))
+      .finally(() => setIsLoading(false));
   }, [reloadIndex]);
 
   const handleChange = (event) => {
@@ -70,15 +45,12 @@ function DoctorAvailabilities() {
 
     try {
       await api.post("/doctors/me/availabilities", {
+        ...formData,
         weekday: Number(formData.weekday),
-        startTime: formData.startTime,
-        endTime: formData.endTime,
       });
       setReloadIndex((previous) => previous + 1);
     } catch (submitError) {
-      setError(
-        submitError.response?.data?.message || "L'ajout a échoué.",
-      );
+      setError(submitError.response?.data?.message || "L’ajout a échoué.");
     } finally {
       setIsSubmitting(false);
     }
@@ -90,13 +62,9 @@ function DoctorAvailabilities() {
 
     try {
       await api.delete(`/doctors/me/availabilities/${id}`);
-      setAvailabilities((previous) =>
-        previous.filter((availability) => availability.id !== id),
-      );
+      setAvailabilities((previous) => previous.filter((item) => item.id !== id));
     } catch (submitError) {
-      setError(
-        submitError.response?.data?.message || "La suppression a échoué.",
-      );
+      setError(submitError.response?.data?.message || "La suppression a échoué.");
     } finally {
       setDeletingId(null);
     }
@@ -104,38 +72,70 @@ function DoctorAvailabilities() {
 
   return (
     <DashboardLayout
-      role="Espace médecin"
       title="Disponibilités"
-      subtitle="Gérez vos horaires récurrents de consultation."
-      menu={menu}
+      subtitle="Ces horaires se répètent chaque semaine et génèrent les créneaux proposés aux patients."
     >
-      {error && (
-        <div className="form-message error" role="alert">
-          {error}
-        </div>
-      )}
+      <Message>{error}</Message>
 
-      <section className="dashboard-panel">
+      <section className="panel">
         <div className="panel-heading">
-          <div>
-            <h2>Ajouter un créneau récurrent</h2>
-            <p>Il sera proposé chaque semaine aux patients.</p>
-          </div>
+          <h2>Ma semaine</h2>
         </div>
 
-        <form className="auth-form" onSubmit={handleSubmit}>
+        {isLoading ? (
+          <Loading />
+        ) : (
+          <div className="availability-week">
+            {WEEKDAYS.map((label, index) => {
+              const ranges = availabilities.filter(({ weekday }) => weekday === index + 1);
+
+              return (
+                <div key={label}>
+                  <h3>{label}</h3>
+                  {ranges.length === 0 ? (
+                    <p>Fermé</p>
+                  ) : (
+                    <ul>
+                      {ranges.map((range) => {
+                        const hours = `${range.start_time.slice(0, 5)} – ${range.end_time.slice(0, 5)}`;
+
+                        return (
+                          <li key={range.id}>
+                            {hours}
+                            <button
+                              type="button"
+                              className="icon-button"
+                              disabled={deletingId === range.id}
+                              onClick={() => handleDelete(range.id)}
+                              aria-label={`Supprimer ${label.toLowerCase()}, ${formatTime(range.start_time)} à ${formatTime(range.end_time)}`}
+                            >
+                              <TrashIcon size={18} aria-hidden="true" />
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>Ajouter une plage horaire</h2>
+        </div>
+
+        <form className="form" onSubmit={handleSubmit}>
           <div className="form-row">
             <div className="form-group">
               <label htmlFor="weekday">Jour</label>
-              <select
-                id="weekday"
-                name="weekday"
-                value={formData.weekday}
-                onChange={handleChange}
-              >
-                {WEEKDAYS.map((day) => (
-                  <option key={day.value} value={day.value}>
-                    {day.label}
+              <select id="weekday" name="weekday" value={formData.weekday} onChange={handleChange}>
+                {WEEKDAYS.map((label, index) => (
+                  <option key={label} value={index + 1}>
+                    {label}
                   </option>
                 ))}
               </select>
@@ -166,56 +166,10 @@ function DoctorAvailabilities() {
             </div>
           </div>
 
-          <button
-            type="submit"
-            className="primary-dashboard-button"
-            disabled={isSubmitting}
-          >
-            {isSubmitting ? "Ajout…" : "Ajouter ce créneau"}
+          <button type="submit" className="button button-primary" disabled={isSubmitting}>
+            {isSubmitting ? "Ajout…" : "Ajouter"}
           </button>
         </form>
-      </section>
-
-      <section className="dashboard-panel">
-        <div className="panel-heading">
-          <div>
-            <h2>Vos créneaux actuels</h2>
-            <p>Triés par jour de la semaine.</p>
-          </div>
-        </div>
-
-        {isLoading ? (
-          <p className="route-loading">Chargement…</p>
-        ) : availabilities.length === 0 ? (
-          <p>Aucune disponibilité enregistrée pour le moment.</p>
-        ) : (
-          <div className="availability-list">
-            {availabilities.map((availability) => {
-              const weekdayLabel =
-                WEEKDAYS.find((day) => day.value === availability.weekday)?.label ||
-                "";
-
-              return (
-                <div key={availability.id}>
-                  <span>{weekdayLabel}</span>
-                  <strong>
-                    {formatTime(availability.start_time)} –{" "}
-                    {formatTime(availability.end_time)}
-                  </strong>
-
-                  <button
-                    type="button"
-                    className="cancel-button"
-                    disabled={deletingId === availability.id}
-                    onClick={() => handleDelete(availability.id)}
-                  >
-                    {deletingId === availability.id ? "…" : "Supprimer"}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        )}
       </section>
     </DashboardLayout>
   );

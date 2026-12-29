@@ -3,15 +3,9 @@ import { useEffect, useState } from "react";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import RgpdActions from "../../components/common/RgpdActions";
 import AvatarUploader from "../../components/common/AvatarUploader";
+import Loading from "../../components/common/Loading";
+import Message from "../../components/common/Message";
 import api from "../../services/api";
-
-const menu = [
-  { label: "Tableau de bord", path: "/doctor/dashboard", icon: "⌂" },
-  { label: "Mon agenda", path: "/doctor/agenda", icon: "□" },
-  { label: "Mes patients", path: "/doctor/patients", icon: "○" },
-  { label: "Disponibilités", path: "/doctor/disponibilites", icon: "＋" },
-  { label: "Mon profil", path: "/doctor/profil", icon: "⚙" },
-];
 
 const EMPTY_FORM = {
   firstname: "",
@@ -99,40 +93,28 @@ function DoctorProfile() {
 
   return (
     <DashboardLayout
-      role="Espace médecin"
       title="Mon profil"
-      subtitle="Gérez vos informations professionnelles."
-      menu={menu}
     >
       {!isApproved && !isLoading && (
-        <div className="approval-banner">
-          <span className="approval-banner-icon">!</span>
-          <div>
-            <strong>Compte en attente de validation</strong>
-            <span>
-              Un administrateur doit valider votre compte avant qu'il
-              n'apparaisse dans les résultats de recherche des patients.
-            </span>
-          </div>
+        <div className="form-message warning">
+          <strong>Compte en attente de validation</strong>
+          Un administrateur doit valider votre compte avant qu’il n’apparaisse dans les
+          recherches des patients.
         </div>
       )}
 
       {isLoading ? (
-        <p className="route-loading">Chargement…</p>
+        <Loading />
       ) : (
-        <section className="dashboard-panel">
+        <section className="panel">
           <AvatarUploader />
 
-          {message.text && (
-            <div className={`form-message ${message.type}`} role="alert">
-              {message.text}
-            </div>
-          )}
+          <Message type={message.type}>{message.text}</Message>
 
-          <form className="auth-form" onSubmit={handleSubmit}>
+          <form className="form" onSubmit={handleSubmit}>
             <div className="form-group">
-              <label>Adresse e-mail</label>
-              <input value={email} disabled />
+              <label htmlFor="email">Adresse e-mail</label>
+              <input id="email" value={email} disabled />
             </div>
 
             <div className="form-row">
@@ -272,7 +254,7 @@ function DoctorProfile() {
 
             <button
               type="submit"
-              className="primary-dashboard-button"
+              className="button button-primary"
               disabled={isSaving}
             >
               {isSaving ? "Enregistrement…" : "Enregistrer"}

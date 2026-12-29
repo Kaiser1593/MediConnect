@@ -1,18 +1,23 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
+import Message from "../../components/common/Message";
+import AuthLayout from "../../components/layout/AuthLayout";
 import api from "../../services/api";
 import useAuth from "../../hooks/useAuth";
 
 function Register() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const from = location.state?.from;
 
   const [formData, setFormData] = useState({
     firstname: "",
     lastname: "",
     email: "",
-    role: "patient",
+    role: searchParams.get("profil") === "medecin" ? "doctor" : "patient",
     password: "",
     confirmPassword: "",
     consent: false,
@@ -64,7 +69,9 @@ function Register() {
       login(token, user);
 
       navigate(
-        user.role === "doctor" ? "/doctor/dashboard" : "/patient/dashboard",
+        user.role === "doctor"
+          ? "/doctor/dashboard"
+          : (from && `${from.pathname}${from.search || ""}`) || "/patient/dashboard",
         { replace: true },
       );
     } catch (error) {
@@ -82,185 +89,148 @@ function Register() {
   };
 
   return (
-    <section className="auth-page">
-      <div className="auth-container">
-        <div className="auth-information">
-          <p className="section-label">Créer un compte</p>
+    <AuthLayout
+      title="Prenez soin de vous, on s’occupe du reste."
+      intro="Un seul compte suffit pour réserver, déplacer ou annuler vos rendez-vous."
+      formTitle="Créer un compte"
+    >
+      <Message type={message.type}>{message.text}</Message>
 
-          <h1>Rejoignez MediConnect simplement</h1>
+      <form className="form" onSubmit={handleSubmit}>
+        <div className="form-row">
+          <div className="form-group">
+            <label htmlFor="firstname">Prénom</label>
 
-          <p>
-            Créez votre compte afin de prendre rendez-vous avec un professionnel
-            de santé ou de gérer votre activité en tant que médecin.
-          </p>
+            <input
+              id="firstname"
+              name="firstname"
+              type="text"
+              placeholder="Votre prénom"
+              value={formData.firstname}
+              onChange={handleChange}
+              autoComplete="given-name"
+              required
+            />
+          </div>
 
-          <div className="auth-benefits">
-            <div>
-              <span>✓</span>
-              <p>Création de compte rapide</p>
-            </div>
+          <div className="form-group">
+            <label htmlFor="lastname">Nom</label>
 
-            <div>
-              <span>✓</span>
-              <p>Accès à un espace personnel sécurisé</p>
-            </div>
-
-            <div>
-              <span>✓</span>
-              <p>Gestion centralisée des rendez-vous</p>
-            </div>
+            <input
+              id="lastname"
+              name="lastname"
+              type="text"
+              placeholder="Votre nom"
+              value={formData.lastname}
+              onChange={handleChange}
+              autoComplete="family-name"
+              required
+            />
           </div>
         </div>
 
-        <div className="auth-card register-auth-card">
-          <div className="auth-card-heading">
-            <h2>Créer un compte</h2>
-            <p>Renseignez vos informations personnelles.</p>
+        <div className="form-group">
+          <label htmlFor="register-email">Adresse e-mail</label>
+
+          <input
+            id="register-email"
+            name="email"
+            type="email"
+            placeholder="exemple@email.fr"
+            value={formData.email}
+            onChange={handleChange}
+            autoComplete="email"
+            required
+          />
+        </div>
+
+        <div className="form-group">
+          <label htmlFor="role">Type de compte</label>
+
+          <select
+            id="role"
+            name="role"
+            value={formData.role}
+            onChange={handleChange}
+            required
+          >
+            <option value="patient">Patient</option>
+            <option value="doctor">Médecin</option>
+          </select>
+        </div>
+
+        {formData.role === "doctor" && (
+          <p className="form-hint">
+            Votre compte médecin devra être validé par notre équipe avant
+            d’apparaître dans les résultats de recherche.
+          </p>
+        )}
+
+        <div className="form-row">
+          <div className="form-group">
+            <label htmlFor="register-password">Mot de passe</label>
+
+            <input
+              id="register-password"
+              name="password"
+              type="password"
+              placeholder="8 caractères minimum"
+              value={formData.password}
+              onChange={handleChange}
+              autoComplete="new-password"
+              minLength="8"
+              required
+            />
           </div>
 
-          {message.text && (
-            <div className={`form-message ${message.type}`} role="alert">
-              {message.text}
-            </div>
-          )}
-
-          <form className="auth-form" onSubmit={handleSubmit}>
-            <div className="form-row">
-              <div className="form-group">
-                <label htmlFor="firstname">Prénom</label>
-
-                <input
-                  id="firstname"
-                  name="firstname"
-                  type="text"
-                  placeholder="Votre prénom"
-                  value={formData.firstname}
-                  onChange={handleChange}
-                  autoComplete="given-name"
-                  required
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="lastname">Nom</label>
-
-                <input
-                  id="lastname"
-                  name="lastname"
-                  type="text"
-                  placeholder="Votre nom"
-                  value={formData.lastname}
-                  onChange={handleChange}
-                  autoComplete="family-name"
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="register-email">Adresse e-mail</label>
-
-              <input
-                id="register-email"
-                name="email"
-                type="email"
-                placeholder="exemple@email.fr"
-                value={formData.email}
-                onChange={handleChange}
-                autoComplete="email"
-                required
-              />
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="role">Type de compte</label>
-
-              <select
-                id="role"
-                name="role"
-                value={formData.role}
-                onChange={handleChange}
-                required
-              >
-                <option value="patient">Patient</option>
-                <option value="doctor">Médecin</option>
-              </select>
-            </div>
-
-            {formData.role === "doctor" && (
-              <p className="form-hint">
-                Votre compte médecin devra être validé par notre équipe avant
-                d’apparaître dans les résultats de recherche.
-              </p>
-            )}
-
-            <div className="form-row">
-              <div className="form-group">
-                <label htmlFor="register-password">Mot de passe</label>
-
-                <input
-                  id="register-password"
-                  name="password"
-                  type="password"
-                  placeholder="8 caractères minimum"
-                  value={formData.password}
-                  onChange={handleChange}
-                  autoComplete="new-password"
-                  minLength="8"
-                  required
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="confirm-password">
-                  Confirmer le mot de passe
-                </label>
-
-                <input
-                  id="confirm-password"
-                  name="confirmPassword"
-                  type="password"
-                  placeholder="Confirmez le mot de passe"
-                  value={formData.confirmPassword}
-                  onChange={handleChange}
-                  autoComplete="new-password"
-                  minLength="8"
-                  required
-                />
-              </div>
-            </div>
-
-            <label className="terms-checkbox">
-              <input
-                type="checkbox"
-                name="consent"
-                checked={formData.consent}
-                onChange={handleChange}
-                required
-              />
-
-              <span>
-                J’accepte les conditions d’utilisation et la politique de
-                confidentialité.
-              </span>
+          <div className="form-group">
+            <label htmlFor="confirm-password">
+              Confirmer le mot de passe
             </label>
 
-            <button
-              type="submit"
-              className="auth-submit-button"
-              disabled={isLoading}
-            >
-              {isLoading ? "Création en cours..." : "Créer mon compte"}
-            </button>
-          </form>
-
-          <p className="auth-switch">
-            Vous possédez déjà un compte ?{" "}
-            <Link to="/connexion">Se connecter</Link>
-          </p>
+            <input
+              id="confirm-password"
+              name="confirmPassword"
+              type="password"
+              placeholder="Confirmez le mot de passe"
+              value={formData.confirmPassword}
+              onChange={handleChange}
+              autoComplete="new-password"
+              minLength="8"
+              required
+            />
+          </div>
         </div>
-      </div>
-    </section>
+
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            name="consent"
+            checked={formData.consent}
+            onChange={handleChange}
+            required
+          />
+
+          <span>
+            J’accepte les conditions d’utilisation et la politique de
+            confidentialité.
+          </span>
+        </label>
+
+        <button
+          type="submit"
+          className="button button-primary"
+          disabled={isLoading}
+        >
+          {isLoading ? "Création en cours..." : "Créer mon compte"}
+        </button>
+      </form>
+
+      <p className="auth-switch">
+        Vous possédez déjà un compte ?{" "}
+        <Link to="/connexion" state={location.state}>Se connecter</Link>
+      </p>
+    </AuthLayout>
   );
 }
 

@@ -69,6 +69,24 @@ Le backend nécessite un fichier `backend/.env` (voir les variables
 attendues dans `backend/config/database.js` et `backend/utils/generateToken.js`)
 et une base MySQL locale chargée avec `database/mediconnect.sql`.
 
+## Mettre à jour une base existante (version 2)
+
+Favoris, documents et rappels ajoutent deux tables et une colonne. Sur une
+base déjà en place, appliquer une seule fois :
+
+```
+mysql -u root -p -e "source database/migration_v2_favoris_documents_rappels.sql"
+```
+
+Une nouvelle installation n'en a pas besoin : `database/mediconnect.sql`
+contient déjà ces changements.
+
+- **Documents** : enregistrés dans `backend/private/documents/`, jamais
+  servis en statique. À inclure dans les sauvegardes, avec la base.
+- **Rappels** : la notification est créée la veille d'un rendez-vous
+  confirmé, à partir de 9 h. L'e-mail part seulement si
+  `REMINDER_EMAILS_ENABLED=true` (variables SMTP requises).
+
 ## Réinitialisation de mot de passe (envoi d'e-mail)
 
 La fonctionnalité "Mot de passe oublié" envoie un vrai e-mail via SMTP.

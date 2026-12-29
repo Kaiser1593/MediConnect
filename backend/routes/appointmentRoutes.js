@@ -10,6 +10,7 @@ const {
   rescheduleAppointment,
   confirmAppointment,
   completeAppointment,
+  downloadCalendar,
 } = require("../controllers/appointmentController");
 const { protect } = require("../middleware/authMiddleware");
 const { authorize } = require("../middleware/roleMiddleware");
@@ -53,6 +54,13 @@ router.post(
 
 router.get("/", protect, authorize("patient", "doctor"), listMyAppointments);
 router.get("/me", protect, authorize("patient", "doctor"), getMyDashboard);
+
+router.get(
+  "/:id/calendar",
+  protect,
+  authorize("patient", "doctor"),
+  downloadCalendar,
+);
 
 // Le dossier documente ces trois routes en PUT (§3.5) ; PATCH est le verbe
 // sémantiquement correct pour une mise à jour partielle, on déclare donc

@@ -2,7 +2,9 @@
 
 const adminModel = require("../models/adminModel");
 const userModel = require("../models/userModel");
+const documentModel = require("../models/documentModel");
 const { deleteAvatarFile } = require("../middleware/uploadMiddleware");
+const { deleteFile: deleteDocumentFile } = require("../utils/documentStorage");
 const { logSecurityEvent } = require("../utils/logger");
 
 const MONTH_LABELS = [
@@ -384,6 +386,8 @@ const deleteUser = async (req, res, next) => {
       });
     }
 
+    // À lire avant la suppression : les lignes partent en cascade.
+    const documentFiles = await documentModel.getStoredNamesByUserId(targetId);
     const deleted = await userModel.hardDelete(targetId);
 
     if (!deleted) {
@@ -398,6 +402,7 @@ const deleteUser = async (req, res, next) => {
     // disque, hors de la base : sans cet appel, il resterait orphelin dans
     // backend/uploads/avatars/ indéfiniment (voir uploadMiddleware.js).
     await deleteAvatarFile(targetUser.avatar_url);
+    await Promise.all(documentFiles.map(deleteDocumentFile));
 
     logSecurityEvent({
       userId: req.user.id,

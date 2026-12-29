@@ -1,22 +1,21 @@
 import { useEffect, useState } from "react";
+import { UsersThreeIcon } from "@phosphor-icons/react";
 
 import DashboardLayout from "../../components/layout/DashboardLayout";
+import DataTable from "../../components/common/DataTable";
+import EmptyState from "../../components/common/EmptyState";
+import Loading from "../../components/common/Loading";
+import Message from "../../components/common/Message";
 import api from "../../services/api";
+import { formatDate, plural } from "../../utils/format";
 
-const menu = [
-  { label: "Tableau de bord", path: "/doctor/dashboard", icon: "⌂" },
-  { label: "Mon agenda", path: "/doctor/agenda", icon: "□" },
-  { label: "Mes patients", path: "/doctor/patients", icon: "○" },
-  { label: "Disponibilités", path: "/doctor/disponibilites", icon: "＋" },
-  { label: "Mon profil", path: "/doctor/profil", icon: "⚙" },
+const COLUMNS = [
+  { label: "Patient", isTitle: true, render: (item) => `${item.firstname} ${item.lastname}` },
+  { label: "Adresse e-mail", render: (item) => item.email },
+  { label: "Téléphone", render: (item) => item.phone || "Non renseigné" },
+  { label: "Dernier rendez-vous", render: (item) => formatDate(item.last_appointment) },
+  { label: "Rendez-vous", render: (item) => item.appointment_count },
 ];
-
-const formatDate = (isoDate) =>
-  new Date(isoDate).toLocaleDateString("fr-FR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
 
 function DoctorPatients() {
   const [patients, setPatients] = useState([]);
@@ -24,72 +23,40 @@ function DoctorPatients() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const loadPatients = async () => {
-      setIsLoading(true);
-      setError("");
-
-      try {
-        const response = await api.get("/doctors/me/patients");
-        setPatients(response.data.patients);
-      } catch {
-        setError("Impossible de charger la liste de vos patients.");
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    loadPatients();
+    api
+      .get("/doctors/me/patients")
+      .then((response) => setPatients(response.data.patients))
+      .catch(() => setError("Impossible de charger la liste de vos patients."))
+      .finally(() => setIsLoading(false));
   }, []);
 
   return (
     <DashboardLayout
-      role="Espace médecin"
       title="Mes patients"
-      subtitle="Les patients qui ont pris rendez-vous avec vous."
-      menu={menu}
+      subtitle={patients.length > 0 ? plural(patients.length, "patient") : undefined}
     >
-      {error && (
-        <div className="form-message error" role="alert">
-          {error}
-        </div>
+      <Message>{error}</Message>
+
+      {isLoading ? (
+        <Loading />
+      ) : (
+        !error && (
+          <section className="panel">
+            {patients.length === 0 ? (
+              <EmptyState icon={UsersThreeIcon} title="Aucun patient pour l’instant">
+                Les patients apparaissent ici dès leur première demande de rendez-vous.
+              </EmptyState>
+            ) : (
+              <DataTable
+                caption="Mes patients"
+                columns={COLUMNS}
+                rows={patients}
+                getKey={(item) => item.patient_id}
+              />
+            )}
+          </section>
+        )
       )}
-
-      <section className="dashboard-panel admin-users-panel">
-        <div className="panel-heading">
-          <div>
-            <h2>Tous vos patients</h2>
-            <p>{patients.length} patient(s) au total.</p>
-          </div>
-        </div>
-
-        {isLoading ? (
-          <p className="route-loading">Chargement…</p>
-        ) : patients.length === 0 ? (
-          <p>Aucun patient pour le moment.</p>
-        ) : (
-          <div className="admin-table">
-            <div className="admin-table-header">
-              <span>Patient</span>
-              <span>Adresse e-mail</span>
-              <span>Téléphone</span>
-              <span>Dernier rendez-vous</span>
-              <span>Consultations</span>
-            </div>
-
-            {patients.map((patient) => (
-              <div className="admin-table-row" key={patient.patient_id}>
-                <strong>
-                  {patient.firstname} {patient.lastname}
-                </strong>
-                <span>{patient.email}</span>
-                <span>{patient.phone || "—"}</span>
-                <span>{formatDate(patient.last_appointment)}</span>
-                <span>{patient.appointment_count}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
     </DashboardLayout>
   );
 }

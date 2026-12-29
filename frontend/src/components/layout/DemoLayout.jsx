@@ -7,12 +7,13 @@
 
 import Navbar from "./navbar";
 import Footer from "./Footer";
+import "../../styles/public.css";
 
 function DemoLayout({ children }) {
   return (
     <>
       <Navbar />
-      {children}
+      <main>{children}</main>
       <Footer />
     </>
   );

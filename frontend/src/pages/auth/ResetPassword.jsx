@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
+import Message from "../../components/common/Message";
+import AuthLayout from "../../components/layout/AuthLayout";
 import api from "../../services/api";
 
 function ResetPassword() {
@@ -51,85 +53,68 @@ function ResetPassword() {
   };
 
   return (
-    <section className="auth-page">
-      <div className="auth-container">
-        <div className="auth-information">
-          <p className="section-label">Nouveau mot de passe</p>
+    <AuthLayout
+      title="Choisissez un nouveau mot de passe."
+      intro="Le lien reçu par e-mail est valable une heure et ne peut servir qu’une fois."
+      formTitle="Nouveau mot de passe"
+    >
+      <Message type={message.type}>{message.text}</Message>
 
-          <h1>Choisissez un nouveau mot de passe</h1>
+      {!isDone && (
+        <form className="form" onSubmit={handleSubmit}>
+          <div className="form-group">
+            <label htmlFor="newPassword">Nouveau mot de passe</label>
 
-          <p>Ce lien n’est valable qu’une heure et ne peut être utilisé qu’une seule fois.</p>
-        </div>
-
-        <div className="auth-card">
-          <div className="auth-card-heading">
-            <h2>Réinitialisation</h2>
-            <p>Renseignez votre nouveau mot de passe.</p>
+            <input
+              id="newPassword"
+              name="newPassword"
+              type="password"
+              placeholder="8 caractères minimum"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+              autoComplete="new-password"
+              minLength="8"
+              required
+            />
           </div>
 
-          {message.text && (
-            <div className={`form-message ${message.type}`} role="alert">
-              {message.text}
-            </div>
-          )}
+          <div className="form-group">
+            <label htmlFor="confirmPassword">Confirmer le mot de passe</label>
 
-          {!isDone && (
-            <form className="auth-form" onSubmit={handleSubmit}>
-              <div className="form-group">
-                <label htmlFor="newPassword">Nouveau mot de passe</label>
+            <input
+              id="confirmPassword"
+              name="confirmPassword"
+              type="password"
+              placeholder="Confirmez le mot de passe"
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+              autoComplete="new-password"
+              minLength="8"
+              required
+            />
+          </div>
 
-                <input
-                  id="newPassword"
-                  name="newPassword"
-                  type="password"
-                  placeholder="8 caractères minimum"
-                  value={newPassword}
-                  onChange={(event) => setNewPassword(event.target.value)}
-                  autoComplete="new-password"
-                  minLength="8"
-                  required
-                />
-              </div>
+          <button
+            type="submit"
+            className="button button-primary"
+            disabled={isLoading}
+          >
+            {isLoading ? "Validation..." : "Réinitialiser le mot de passe"}
+          </button>
+        </form>
+      )}
 
-              <div className="form-group">
-                <label htmlFor="confirmPassword">Confirmer le mot de passe</label>
-
-                <input
-                  id="confirmPassword"
-                  name="confirmPassword"
-                  type="password"
-                  placeholder="Confirmez le mot de passe"
-                  value={confirmPassword}
-                  onChange={(event) => setConfirmPassword(event.target.value)}
-                  autoComplete="new-password"
-                  minLength="8"
-                  required
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="auth-submit-button"
-                disabled={isLoading}
-              >
-                {isLoading ? "Validation..." : "Réinitialiser le mot de passe"}
-              </button>
-            </form>
-          )}
-
-          <p className="auth-switch">
-            {isDone ? (
-              "Redirection vers la connexion..."
-            ) : (
-              <>
-                Lien expiré ou invalide ?{" "}
-                <Link to="/mot-de-passe-oublie">Demander un nouveau lien</Link>
-              </>
-            )}
-          </p>
-        </div>
-      </div>
-    </section>
+      <p className="auth-switch">
+        {isDone ? (
+          "Redirection vers la connexion..."
+        ) : (
+          <>
+            Lien expiré ou invalide ?{" "}
+            <Link to="/mot-de-passe-oublie">Demander un nouveau lien</Link>
+          </>
+        )}
+      </p>
+    </AuthLayout>
   );
 }
 

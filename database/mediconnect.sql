@@ -156,6 +156,7 @@ CREATE TABLE rendez_vous (
                  NOT NULL DEFAULT 'EN_ATTENTE',
   motif          VARCHAR(255) NULL,   -- saisi par le patient
   notes_medecin  TEXT NULL,           -- compte rendu, visible du médecin seul
+  rappel_envoye_le DATETIME NULL,     -- rappel de la veille, NULL = pas encore envoyé
   date_creation  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   date_modification TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
                      ON UPDATE CURRENT_TIMESTAMP,
@@ -266,6 +267,47 @@ CREATE TABLE reinitialisations_mot_de_passe (
 
   INDEX idx_reinitialisations_jeton (jeton_hache),
   INDEX idx_reinitialisations_utilisateur (utilisateur_id)
+) ENGINE = InnoDB;
+
+
+-- =====================================================
+--  11. FAVORIS : médecins enregistrés par un patient
+-- =====================================================
+CREATE TABLE favoris (
+  patient_id    INT UNSIGNED NOT NULL,
+  medecin_id    INT UNSIGNED NOT NULL,
+  date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (patient_id, medecin_id),
+  CONSTRAINT fk_favoris_patient FOREIGN KEY (patient_id)
+    REFERENCES patients(id) ON DELETE CASCADE,
+  CONSTRAINT fk_favoris_medecin FOREIGN KEY (medecin_id)
+    REFERENCES medecins(id) ON DELETE CASCADE
+) ENGINE = InnoDB;
+
+
+-- =====================================================
+--  12. DOCUMENTS : ordonnances, comptes rendus... remis par le médecin
+--     après une consultation. Seules les métadonnées sont en base ; le
+--     fichier vit dans backend/private/documents/, jamais servi en
+--     statique (accès contrôlé par documentService).
+-- =====================================================
+CREATE TABLE documents (
+  id             INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  rendez_vous_id INT UNSIGNED NOT NULL,
+  categorie      ENUM('ORDONNANCE', 'COMPTE_RENDU', 'CERTIFICAT', 'AUTRE')
+                 NOT NULL DEFAULT 'AUTRE',
+  nom_original   VARCHAR(255) NOT NULL,   -- affiché au patient
+  nom_fichier    VARCHAR(80)  NOT NULL,   -- nom aléatoire sur le disque
+  type_mime      VARCHAR(50)  NOT NULL,
+  taille_octets  INT UNSIGNED NOT NULL,
+  date_creation  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+  CONSTRAINT uq_documents_fichier UNIQUE (nom_fichier),
+  CONSTRAINT fk_documents_rendez_vous FOREIGN KEY (rendez_vous_id)
+    REFERENCES rendez_vous(id) ON DELETE CASCADE,
+
+  INDEX idx_documents_rendez_vous (rendez_vous_id)
 ) ENGINE = InnoDB;
 
 

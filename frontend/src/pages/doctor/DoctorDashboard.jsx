@@ -1,66 +1,33 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { CalendarBlankIcon } from "@phosphor-icons/react";
 
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import Avatar from "../../components/common/Avatar";
+import EmptyState from "../../components/common/EmptyState";
+import Loading from "../../components/common/Loading";
+import Message from "../../components/common/Message";
+import StatusBadge from "../../components/common/StatusBadge";
+import useAuth from "../../hooks/useAuth";
 import api from "../../services/api";
-
-const menu = [
-  { label: "Tableau de bord", path: "/doctor/dashboard", icon: "⌂" },
-  { label: "Mon agenda", path: "/doctor/agenda", icon: "□" },
-  { label: "Mes patients", path: "/doctor/patients", icon: "○" },
-  { label: "Disponibilités", path: "/doctor/disponibilites", icon: "＋" },
-  { label: "Mon profil", path: "/doctor/profil", icon: "⚙" },
-];
-
-const STATUS_LABELS = {
-  pending: "En attente",
-  confirmed: "Confirmé",
-  completed: "Terminé",
-  cancelled: "Annulé",
-};
+import { formatLongDate, formatTime, plural, toIsoDate } from "../../utils/format";
 
 // weekday : 1 = lundi ... 7 = dimanche, comme en base.
 const WEEKDAY_LABELS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
 
-const formatTime = (time) => time.slice(0, 5).replace(":", " h ");
-
-const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
-
 function DoctorDashboard() {
-  const [stats, setStats] = useState(null);
-  const [appointments, setAppointments] = useState([]);
-  const [availabilities, setAvailabilities] = useState([]);
-  // Récupéré à chaque chargement du tableau de bord, pas lu depuis le
-  // contexte d'authentification (mis en cache à la connexion) : sinon la
-  // bannière reste affichée après une validation par un administrateur
-  // tant que le médecin ne se déconnecte/reconnecte pas.
-  const [isApproved, setIsApproved] = useState(true);
-  const [hasSpecialty, setHasSpecialty] = useState(true);
+  const { user } = useAuth();
+  const [dashboard, setDashboard] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [confirmingId, setConfirmingId] = useState(null);
 
   useEffect(() => {
-    const loadDashboard = async () => {
-      setIsLoading(true);
-      setError("");
-
-      try {
-        const response = await api.get("/appointments/me");
-        setStats(response.data.stats);
-        setAppointments(response.data.appointments);
-        setAvailabilities(response.data.availabilities);
-        setIsApproved(Boolean(response.data.isApproved));
-        setHasSpecialty(Boolean(response.data.hasSpecialty));
-      } catch {
-        setError("Impossible de charger votre tableau de bord.");
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    loadDashboard();
+    api
+      .get("/appointments/me")
+      .then((response) => setDashboard(response.data))
+      .catch(() => setError("Impossible de charger votre tableau de bord."))
+      .finally(() => setIsLoading(false));
   }, []);
 
   const handleConfirm = async (appointmentId) => {
@@ -69,149 +36,98 @@ function DoctorDashboard() {
 
     try {
       await api.patch(`/appointments/${appointmentId}/confirm`);
-      setAppointments((previous) =>
-        previous.map((appointment) =>
+      setDashboard((previous) => ({
+        ...previous,
+        stats: { ...previous.stats, pending: previous.stats.pending - 1 },
+        appointments: previous.appointments.map((appointment) =>
           appointment.id === appointmentId
             ? { ...appointment, status: "confirmed" }
             : appointment,
         ),
-      );
+      }));
     } catch (submitError) {
       setError(
-        submitError.response?.data?.message ||
-          "La confirmation a échoué. Veuillez réessayer.",
+        submitError.response?.data?.message || "La confirmation a échoué. Veuillez réessayer.",
       );
     } finally {
       setConfirmingId(null);
     }
   };
 
-  const todayLabel = capitalize(
-    new Date().toLocaleDateString("fr-FR", {
-      weekday: "long",
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    }),
-  );
+  const { stats, appointments, availabilities, isApproved, hasSpecialty } = dashboard || {};
 
   return (
     <DashboardLayout
-      role="Espace médecin"
-      title="Tableau de bord médecin"
-      subtitle="Gérez votre activité et vos rendez-vous."
-      menu={menu}
+      title={`Bonjour Dr ${user.lastname}`}
+      subtitle={formatLongDate(toIsoDate(new Date()))}
+      actions={
+        stats?.pending > 0 && (
+          <Link to="/doctor/agenda" className="button button-accent">
+            {plural(stats.pending, "demande")} à confirmer
+          </Link>
+        )
+      }
     >
-      {!isApproved && !isLoading && (
-        <div className="approval-banner">
-          <span className="approval-banner-icon">!</span>
-          <div>
-            <strong>Compte en attente de validation</strong>
-            <span>
-              Un administrateur doit valider votre compte avant qu'il
-              n'apparaisse dans les résultats de recherche des patients.
-            </span>
-          </div>
-        </div>
-      )}
+      <Message>{error}</Message>
 
-      {isApproved && !hasSpecialty && !isLoading && (
-        <div className="approval-banner">
-          <span className="approval-banner-icon">!</span>
-          <div>
-            <strong>Spécialité non renseignée</strong>
-            <span>
-              Complétez votre spécialité dans{" "}
-              <Link to="/doctor/profil">votre profil</Link> : sans elle, vous
-              n'apparaissez pas quand un patient filtre sa recherche par
-              spécialité.
-            </span>
-          </div>
-        </div>
-      )}
+      {isLoading && <Loading />}
 
-      {error && (
-        <div className="form-message error" role="alert">
-          {error}
-        </div>
-      )}
-
-      {isLoading ? (
-        <p className="route-loading">Chargement…</p>
-      ) : (
+      {dashboard && (
         <>
-          <section className="dashboard-statistics">
-            <article className="stat-card">
-              <div className="stat-icon">□</div>
-              <div>
-                <span>Rendez-vous aujourd’hui</span>
-                <strong>{stats.today}</strong>
-                <p>
-                  {appointments.length > 0
-                    ? `Prochain à ${formatTime(appointments[0].start_time)}`
-                    : "Aucun pour l’instant"}
-                </p>
-              </div>
-            </article>
+          {!isApproved && (
+            <div className="form-message warning">
+              <strong>Compte en attente de validation</strong>
+              Un administrateur doit valider votre compte avant qu’il n’apparaisse dans les
+              recherches des patients.
+            </div>
+          )}
 
-            <article className="stat-card">
-              <div className="stat-icon">○</div>
-              <div>
-                <span>Patients suivis</span>
-                <strong>{stats.totalPatients}</strong>
-                <p>Patients distincts reçus</p>
-              </div>
-            </article>
+          {isApproved && !hasSpecialty && (
+            <div className="form-message warning">
+              <strong>Spécialité non renseignée</strong>
+              Sans elle, vous n’apparaissez pas quand un patient filtre par spécialité.{" "}
+              <Link to="/doctor/profil">Compléter mon profil</Link>
+            </div>
+          )}
 
-            <article className="stat-card">
-              <div className="stat-icon">✓</div>
-              <div>
-                <span>Consultations terminées</span>
-                <strong>{stats.completedThisMonth}</strong>
-                <p>Ce mois-ci</p>
-              </div>
-            </article>
+          <dl className="figures">
+            <div>
+              <dt>rendez-vous aujourd’hui</dt>
+              <dd>{stats.today}</dd>
+            </div>
+            <div>
+              <dt>consultations ce mois-ci</dt>
+              <dd>{stats.completedThisMonth}</dd>
+            </div>
+            <div>
+              <dt>patients suivis</dt>
+              <dd>{stats.totalPatients}</dd>
+            </div>
+          </dl>
 
-            <article className="stat-card">
-              <div className="stat-icon">!</div>
-              <div>
-                <span>Demandes en attente</span>
-                <strong>{stats.pending}</strong>
-                <p>À confirmer</p>
-              </div>
-            </article>
-          </section>
-
-          <section className="dashboard-grid">
-            <article className="dashboard-panel appointments-panel">
+          <div className="split-layout">
+            <section className="panel">
               <div className="panel-heading">
-                <div>
-                  <h2>Rendez-vous du jour</h2>
-                  <p>{todayLabel}</p>
-                </div>
-
-                <Link to="/doctor/agenda" className="outline-button">
-                  Voir l’agenda
+                <h2>Aujourd’hui</h2>
+                <Link to="/doctor/agenda" className="text-button">
+                  Tout mon agenda
                 </Link>
               </div>
 
               {appointments.length === 0 ? (
-                <p>Aucun rendez-vous prévu aujourd’hui.</p>
+                <EmptyState icon={CalendarBlankIcon} title="Aucun rendez-vous aujourd’hui" />
               ) : (
-                <div className="appointment-list">
+                <ul className="row-list">
                   {appointments.map((appointment) => (
-                    <div className="doctor-appointment-row" key={appointment.id}>
-                      <div className="appointment-time-block">
-                        <strong>{formatTime(appointment.start_time)}</strong>
-                      </div>
+                    <li className="row" key={appointment.id}>
+                      <span className="row-time">{formatTime(appointment.start_time)}</span>
 
-                      <div className="appointment-doctor">
+                      <div className="person">
                         <Avatar
                           avatarUrl={appointment.avatar_url}
                           firstname={appointment.firstname}
                           lastname={appointment.lastname}
                         />
-
                         <div>
                           <strong>
                             {appointment.firstname} {appointment.lastname}
@@ -220,69 +136,54 @@ function DoctorDashboard() {
                         </div>
                       </div>
 
-                      <span
-                        className={`status-badge ${
-                          appointment.status === "confirmed" ? "confirmed" : "pending"
-                        }`}
-                      >
-                        {STATUS_LABELS[appointment.status]}
-                      </span>
-
                       {appointment.status === "pending" ? (
                         <button
                           type="button"
-                          className="outline-button"
+                          className="button button-primary button-small"
                           disabled={confirmingId === appointment.id}
                           onClick={() => handleConfirm(appointment.id)}
                         >
-                          {confirmingId === appointment.id ? "…" : "Confirmer"}
+                          {confirmingId === appointment.id ? "Confirmation…" : "Confirmer"}
                         </button>
                       ) : (
-                        <span />
+                        <StatusBadge status={appointment.status} />
                       )}
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
-            </article>
+            </section>
 
-            <aside className="dashboard-panel">
+            <section className="panel">
               <div className="panel-heading">
-                <div>
-                  <h2>Disponibilités</h2>
-                  <p>Horaires récurrents</p>
-                </div>
+                <h2>Mes horaires</h2>
+                <Link to="/doctor/disponibilites" className="text-button">
+                  Modifier
+                </Link>
               </div>
 
-              <div className="availability-list">
+              <dl className="definition-list">
                 {WEEKDAY_LABELS.map((label, index) => {
-                  const dayAvailabilities = availabilities.filter(
-                    (availability) => availability.weekday === index + 1,
-                  );
+                  const ranges = availabilities.filter(({ weekday }) => weekday === index + 1);
 
                   return (
                     <div key={label}>
-                      <span>{label}</span>
-                      <strong>
-                        {dayAvailabilities.length === 0
-                          ? "Indisponible"
-                          : dayAvailabilities
-                              .map(
-                                (availability) =>
-                                  `${formatTime(availability.start_time)} – ${formatTime(availability.end_time)}`,
-                              )
-                              .join(" / ")}
-                      </strong>
+                      <dt>{label}</dt>
+                      <dd>
+                        {ranges.length === 0
+                          ? "Fermé"
+                          : ranges.map((range) => (
+                              <div key={range.id}>
+                                {formatTime(range.start_time)} à {formatTime(range.end_time)}
+                              </div>
+                            ))}
+                      </dd>
                     </div>
                   );
                 })}
-              </div>
-
-              <Link to="/doctor/disponibilites" className="primary-dashboard-button">
-                Modifier mes disponibilités
-              </Link>
-            </aside>
-          </section>
+              </dl>
+            </section>
+          </div>
         </>
       )}
     </DashboardLayout>

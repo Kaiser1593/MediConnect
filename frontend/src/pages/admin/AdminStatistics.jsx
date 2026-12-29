@@ -1,132 +1,101 @@
 import { useEffect, useState } from "react";
 
 import DashboardLayout from "../../components/layout/DashboardLayout";
+import EmptyState from "../../components/common/EmptyState";
+import Loading from "../../components/common/Loading";
+import Message from "../../components/common/Message";
 import api from "../../services/api";
-
-const menu = [
-  { label: "Tableau de bord", path: "/admin/dashboard", icon: "⌂" },
-  { label: "Patients", path: "/admin/patients", icon: "○" },
-  { label: "Médecins", path: "/admin/medecins", icon: "＋" },
-  { label: "Rendez-vous", path: "/admin/rendez-vous", icon: "□" },
-  { label: "Statistiques", path: "/admin/statistiques", icon: "▥" },
-  { label: "Journaux", path: "/admin/journaux", icon: "≡" },
-  { label: "Paramètres", path: "/admin/parametres", icon: "⚙" },
-];
+import { STATUS_LABELS } from "../../utils/appointments";
 
 const ROLE_LABELS = {
-  patient: "Patients",
-  doctor: "Médecins",
-  admin: "Administrateurs",
+  patient: "patients",
+  doctor: "médecins",
+  admin: "administrateurs",
 };
 
-const STATUS_LABELS = {
-  pending: "En attente",
-  confirmed: "Confirmé",
-  completed: "Terminé",
-  cancelled: "Annulé",
-};
+function Breakdown({ title, items, emptyTitle }) {
+  const total = items.reduce((sum, item) => sum + item.total, 0);
+
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <h2>{title}</h2>
+      </div>
+
+      {total === 0 ? (
+        <EmptyState title={emptyTitle} />
+      ) : (
+        <ul className="meter-list">
+          {items.map((item) => (
+            <li key={item.label}>
+              <div>
+                <span>{item.label}</span>
+                <strong>
+                  {item.total} ({Math.round((item.total / total) * 100)} %)
+                </strong>
+              </div>
+              <span className="meter-track" aria-hidden="true">
+                {item.total > 0 && (
+                  <span
+                    className="meter-fill"
+                    style={{ width: `${(item.total / total) * 100}%` }}
+                  />
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 function AdminStatistics() {
-  const [usersByRole, setUsersByRole] = useState([]);
-  const [appointmentsByStatus, setAppointmentsByStatus] = useState([]);
-  const [doctorsBySpecialty, setDoctorsBySpecialty] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [statistics, setStatistics] = useState(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const loadStatistics = async () => {
-      setIsLoading(true);
-      setError("");
-
-      try {
-        const response = await api.get("/admin/statistics");
-        setUsersByRole(response.data.usersByRole);
-        setAppointmentsByStatus(response.data.appointmentsByStatus);
-        setDoctorsBySpecialty(response.data.doctorsBySpecialty);
-      } catch {
-        setError("Impossible de charger les statistiques.");
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    loadStatistics();
+    api
+      .get("/admin/statistics")
+      .then((response) => setStatistics(response.data))
+      .catch(() => setError("Impossible de charger les statistiques."));
   }, []);
 
   return (
-    <DashboardLayout
-      role="Administration"
-      title="Statistiques"
-      subtitle="Répartitions réelles calculées à partir de la base de données."
-      menu={menu}
-    >
-      {error && (
-        <div className="form-message error" role="alert">
-          {error}
-        </div>
-      )}
+    <DashboardLayout title="Statistiques" subtitle="Depuis l’ouverture de la plateforme.">
+      <Message>{error}</Message>
 
-      {isLoading ? (
-        <p className="route-loading">Chargement…</p>
-      ) : (
+      {!statistics && !error && <Loading />}
+
+      {statistics && (
         <>
-          <section className="dashboard-statistics">
-            {usersByRole.map((item) => (
-              <article className="stat-card" key={item.role}>
-                <div className="stat-icon">○</div>
-                <div>
-                  <span>{ROLE_LABELS[item.role] || item.role}</span>
-                  <strong>{item.total}</strong>
-                </div>
-              </article>
+          <dl className="figures">
+            {statistics.usersByRole.map((item) => (
+              <div key={item.role}>
+                <dt>{ROLE_LABELS[item.role] || item.role}</dt>
+                <dd>{item.total}</dd>
+              </div>
             ))}
-          </section>
+          </dl>
 
-          <section className="admin-overview">
-            <article className="dashboard-panel">
-              <div className="panel-heading">
-                <div>
-                  <h2>Rendez-vous par statut</h2>
-                  <p>Toutes périodes confondues.</p>
-                </div>
-              </div>
-
-              {appointmentsByStatus.length === 0 ? (
-                <p>Aucun rendez-vous enregistré.</p>
-              ) : (
-                <div className="availability-list">
-                  {appointmentsByStatus.map((item) => (
-                    <div key={item.status}>
-                      <span>{STATUS_LABELS[item.status] || item.status}</span>
-                      <strong>{item.total}</strong>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </article>
-
-            <aside className="dashboard-panel">
-              <div className="panel-heading">
-                <div>
-                  <h2>Médecins par spécialité</h2>
-                  <p>Répartition actuelle.</p>
-                </div>
-              </div>
-
-              {doctorsBySpecialty.length === 0 ? (
-                <p>Aucun médecin enregistré.</p>
-              ) : (
-                <div className="availability-list">
-                  {doctorsBySpecialty.map((item) => (
-                    <div key={item.specialty}>
-                      <span>{item.specialty}</span>
-                      <strong>{item.total}</strong>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </aside>
-          </section>
+          <div className="split-layout">
+            <Breakdown
+              title="Médecins par spécialité"
+              emptyTitle="Aucun médecin inscrit"
+              items={statistics.doctorsBySpecialty.map((item) => ({
+                label: item.specialty,
+                total: item.total,
+              }))}
+            />
+            <Breakdown
+              title="Rendez-vous par statut"
+              emptyTitle="Aucun rendez-vous enregistré"
+              items={statistics.appointmentsByStatus.map((item) => ({
+                label: STATUS_LABELS[item.status] || item.status,
+                total: item.total,
+              }))}
+            />
+          </div>
         </>
       )}
     </DashboardLayout>

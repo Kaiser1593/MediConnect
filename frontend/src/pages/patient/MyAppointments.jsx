@@ -1,349 +1,263 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { CalendarBlankIcon, CalendarPlusIcon } from "@phosphor-icons/react";
 
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import Avatar from "../../components/common/Avatar";
+import DateTile from "../../components/common/DateTile";
+import EmptyState from "../../components/common/EmptyState";
+import Loading from "../../components/common/Loading";
+import Message from "../../components/common/Message";
+import Rating, { RatingInput } from "../../components/common/Rating";
+import StatusBadge from "../../components/common/StatusBadge";
+import useConfirm from "../../hooks/useConfirm";
 import api from "../../services/api";
+import { isActive, splitAppointments } from "../../utils/appointments";
+import { downloadCalendar } from "../../utils/download";
+import { daysUntil, formatLongDate, formatTime, plural } from "../../utils/format";
 
-const menu = [
-  { label: "Tableau de bord", path: "/patient/dashboard", icon: "⌂" },
-  { label: "Rechercher un médecin", path: "/patient/medecins", icon: "＋" },
-  { label: "Mes rendez-vous", path: "/patient/rendez-vous", icon: "□" },
-  { label: "Mon profil", path: "/patient/profil", icon: "○" },
-];
+function ReviewForm({ appointmentId, onSaved, onClose }) {
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState("");
 
-const STATUS_LABELS = {
-  pending: "En attente",
-  confirmed: "Confirmé",
-  completed: "Terminé",
-  cancelled: "Annulé",
-};
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setIsSubmitting(true);
+    setError("");
 
-const STATUS_BADGE_CLASSES = {
-  pending: "pending",
-  confirmed: "confirmed",
-  completed: "confirmed",
-  cancelled: "cancelled",
-};
+    try {
+      const response = await api.post("/reviews", {
+        appointmentId,
+        rating,
+        comment: comment.trim() || undefined,
+      });
+      onSaved({ review_id: response.data.review.id, review_rating: rating });
+    } catch (submitError) {
+      setError(
+        submitError.response?.data?.message || "L’envoi de l’avis a échoué. Veuillez réessayer.",
+      );
+      setIsSubmitting(false);
+    }
+  };
 
-const formatDate = (isoDate) =>
-  new Date(isoDate).toLocaleDateString("fr-FR", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
-
-const formatTime = (time) => time.slice(0, 5).replace(":", " h ");
-
-const todayIso = () => new Date().toISOString().slice(0, 10);
-
-const renderStars = (rating) => "★".repeat(rating) + "☆".repeat(5 - rating);
-
-function ReviewForm({ rating, onRatingChange, comment, onCommentChange, onSubmit, onCancel, isSubmitting, error }) {
   return (
-    <div className="review-form">
-      {error && (
-        <div className="form-message error" role="alert">
-          {error}
-        </div>
-      )}
+    <form className="form row-details" onSubmit={handleSubmit}>
+      <Message>{error}</Message>
 
-      <div className="star-picker">
-        {[1, 2, 3, 4, 5].map((value) => (
-          <button
-            type="button"
-            key={value}
-            onClick={() => onRatingChange(value)}
-            aria-label={`${value} étoile(s)`}
-          >
-            {value <= rating ? "★" : "☆"}
-          </button>
-        ))}
-      </div>
+      <RatingInput value={rating} onChange={setRating} />
 
       <div className="form-group">
+        <label htmlFor={`review-${appointmentId}`}>Votre commentaire (facultatif)</label>
         <textarea
-          aria-label="Votre avis sur cette consultation"
-          placeholder="Votre avis sur cette consultation (facultatif)"
+          id={`review-${appointmentId}`}
           rows="3"
           value={comment}
-          onChange={(event) => onCommentChange(event.target.value)}
+          onChange={(event) => setComment(event.target.value)}
         />
       </div>
 
       <div className="row-actions">
         <button
-          type="button"
-          className="primary-button"
+          type="submit"
+          className="button button-primary"
           disabled={rating === 0 || isSubmitting}
-          onClick={onSubmit}
         >
-          {isSubmitting ? "Envoi…" : "Envoyer l'avis"}
+          {isSubmitting ? "Envoi…" : "Publier mon avis"}
         </button>
-
-        <button type="button" className="outline-button" onClick={onCancel}>
-          Annuler
+        <button type="button" className="button button-secondary" onClick={onClose}>
+          Fermer
         </button>
       </div>
-    </div>
+    </form>
   );
 }
 
-function AppointmentRow({ appointment, onCancel, isCancelling, onOpenReview, isReviewFormOpen }) {
-  const canCancel =
-    appointment.status === "pending" || appointment.status === "confirmed";
+function AppointmentRow({ appointment, onCancel, onCalendar, isCancelling, onReviewed }) {
+  const [isReviewing, setIsReviewing] = useState(false);
+  const canChange = isActive(appointment) && daysUntil(appointment.scheduled_on) >= 0;
   const canReview = appointment.status === "completed" && !appointment.review_id;
 
   return (
-    <div className="appointment-row">
-      <div className="appointment-doctor">
-        <Avatar
-          avatarUrl={appointment.avatar_url}
-          firstname={appointment.firstname}
-          lastname={appointment.lastname}
-        />
+    <li>
+      <div className="row">
+        <DateTile date={appointment.scheduled_on} isMuted={!canChange} />
+        <span className="row-time">{formatTime(appointment.start_time)}</span>
 
-        <div>
-          <strong>{appointment.doctor_name}</strong>
-          <span>{appointment.specialty || "Spécialité non renseignée"}</span>
+        <div className="person">
+          <Avatar
+            avatarUrl={appointment.avatar_url}
+            firstname={appointment.firstname}
+            lastname={appointment.lastname}
+          />
+          <div>
+            <strong>{appointment.doctor_name}</strong>
+            <span>{appointment.specialty || "Spécialité non renseignée"}</span>
+          </div>
         </div>
-      </div>
 
-      <div className="appointment-date">
-        <strong>{formatDate(appointment.scheduled_on)}</strong>
-        <span>{formatTime(appointment.start_time)}</span>
-      </div>
+        <StatusBadge status={appointment.status} />
 
-      <span className={`status-badge ${STATUS_BADGE_CLASSES[appointment.status]}`}>
-        {STATUS_LABELS[appointment.status]}
-      </span>
-
-      {canCancel && (
         <div className="row-actions">
-          <Link
-            to={`/patient/reservation/${appointment.doctor_id}?replanifier=${appointment.id}`}
-            className="outline-button"
-          >
-            Replanifier
-          </Link>
+          {canChange && (
+            <>
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                onClick={() => onCalendar(appointment.id)}
+              >
+                <CalendarPlusIcon size={18} aria-hidden="true" />
+                Agenda
+              </button>
+              <Link
+                to={`/patient/reservation/${appointment.doctor_id}?replanifier=${appointment.id}`}
+                className="button button-secondary button-small"
+              >
+                Déplacer
+              </Link>
+              <button
+                type="button"
+                className="button button-quiet-danger button-small"
+                disabled={isCancelling}
+                onClick={() => onCancel(appointment)}
+              >
+                {isCancelling ? "Annulation…" : "Annuler"}
+              </button>
+            </>
+          )}
 
-          <button
-            type="button"
-            className="cancel-button"
-            disabled={isCancelling}
-            onClick={() => onCancel(appointment.id)}
-          >
-            {isCancelling ? "Annulation…" : "Annuler"}
-          </button>
+          {appointment.document_count > 0 && (
+            <Link to="/patient/documents" className="button button-secondary button-small">
+              {plural(appointment.document_count, "document")}
+            </Link>
+          )}
+
+          {canReview && !isReviewing && (
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              onClick={() => setIsReviewing(true)}
+            >
+              Donner mon avis
+            </button>
+          )}
+
+          {appointment.review_id && <Rating value={appointment.review_rating} />}
         </div>
-      )}
+      </div>
 
-      {appointment.review_id && (
-        <span className="review-rating-display">
-          {renderStars(appointment.review_rating)}
-        </span>
+      {isReviewing && canReview && (
+        <ReviewForm
+          appointmentId={appointment.id}
+          onSaved={(review) => onReviewed(appointment.id, review)}
+          onClose={() => setIsReviewing(false)}
+        />
       )}
-
-      {canReview && !isReviewFormOpen && (
-        <button type="button" className="outline-button" onClick={() => onOpenReview(appointment.id)}>
-          Laisser un avis
-        </button>
-      )}
-
-      {!canCancel && !appointment.review_id && !canReview && <span />}
-    </div>
+    </li>
   );
 }
 
 function MyAppointments() {
+  const confirm = useConfirm();
   const [appointments, setAppointments] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [cancellingId, setCancellingId] = useState(null);
 
-  const [reviewFormId, setReviewFormId] = useState(null);
-  const [reviewRating, setReviewRating] = useState(0);
-  const [reviewComment, setReviewComment] = useState("");
-  const [isSubmittingReview, setIsSubmittingReview] = useState(false);
-  const [reviewError, setReviewError] = useState("");
-
   useEffect(() => {
-    const loadAppointments = async () => {
-      setIsLoading(true);
-      setError("");
-
-      try {
-        const response = await api.get("/appointments");
-        setAppointments(response.data.appointments);
-      } catch {
-        setError("Impossible de charger vos rendez-vous.");
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    loadAppointments();
+    api
+      .get("/appointments")
+      .then((response) => setAppointments(response.data.appointments))
+      .catch(() => setError("Impossible de charger vos rendez-vous."))
+      .finally(() => setIsLoading(false));
   }, []);
 
-  const handleCancel = async (appointmentId) => {
-    if (!window.confirm("Annuler ce rendez-vous ?")) return;
+  const updateAppointment = (id, changes) =>
+    setAppointments((previous) =>
+      previous.map((item) => (item.id === id ? { ...item, ...changes } : item)),
+    );
 
-    setCancellingId(appointmentId);
+  const handleCancel = async (appointment) => {
+    const isConfirmed = await confirm({
+      title: "Annuler ce rendez-vous ?",
+      message: `${formatLongDate(appointment.scheduled_on)} à ${formatTime(appointment.start_time)}, avec ${appointment.doctor_name}. Le créneau sera proposé à d’autres patients.`,
+      confirmLabel: "Annuler le rendez-vous",
+    });
+    if (!isConfirmed) return;
+
+    setCancellingId(appointment.id);
     setError("");
 
     try {
-      await api.patch(`/appointments/${appointmentId}/cancel`);
-      setAppointments((previous) =>
-        previous.map((appointment) =>
-          appointment.id === appointmentId
-            ? { ...appointment, status: "cancelled" }
-            : appointment,
-        ),
-      );
+      await api.patch(`/appointments/${appointment.id}/cancel`);
+      updateAppointment(appointment.id, { status: "cancelled" });
     } catch (submitError) {
       setError(
-        submitError.response?.data?.message ||
-          "L'annulation a échoué. Veuillez réessayer.",
+        submitError.response?.data?.message || "L’annulation a échoué. Veuillez réessayer.",
       );
     } finally {
       setCancellingId(null);
     }
   };
 
-  const handleOpenReview = (appointmentId) => {
-    setReviewFormId(appointmentId);
-    setReviewRating(0);
-    setReviewComment("");
-    setReviewError("");
-  };
-
-  const handleCancelReview = () => {
-    setReviewFormId(null);
-  };
-
-  const handleSubmitReview = async (appointmentId) => {
-    setIsSubmittingReview(true);
-    setReviewError("");
-
+  const handleCalendar = async (appointmentId) => {
+    setError("");
     try {
-      const response = await api.post("/reviews", {
-        appointmentId,
-        rating: reviewRating,
-        comment: reviewComment.trim() || undefined,
-      });
-
-      setAppointments((previous) =>
-        previous.map((appointment) =>
-          appointment.id === appointmentId
-            ? { ...appointment, review_id: response.data.review.id, review_rating: reviewRating }
-            : appointment,
-        ),
-      );
-      setReviewFormId(null);
-    } catch (submitError) {
-      setReviewError(
-        submitError.response?.data?.message ||
-          "L'envoi de l'avis a échoué. Veuillez réessayer.",
-      );
-    } finally {
-      setIsSubmittingReview(false);
+      await downloadCalendar(appointmentId);
+    } catch {
+      setError("Le fichier d’agenda n’a pas pu être téléchargé. Réessayez.");
     }
   };
 
-  const today = todayIso();
+  const { upcoming, past } = splitAppointments(appointments);
 
-  const upcoming = appointments
-    .filter(
-      (appointment) =>
-        (appointment.status === "pending" || appointment.status === "confirmed") &&
-        appointment.scheduled_on.slice(0, 10) >= today,
-    )
-    .reverse();
-
-  const past = appointments.filter(
-    (appointment) => !upcoming.includes(appointment),
+  const renderRow = (appointment) => (
+    <AppointmentRow
+      key={appointment.id}
+      appointment={appointment}
+      onCancel={handleCancel}
+      onCalendar={handleCalendar}
+      isCancelling={cancellingId === appointment.id}
+      onReviewed={updateAppointment}
+    />
   );
 
   return (
     <DashboardLayout
-      role="Espace patient"
       title="Mes rendez-vous"
-      subtitle="Retrouvez l'ensemble de vos consultations."
-      menu={menu}
+      actions={
+        <Link to="/patient/medecins" className="button button-primary">
+          Prendre rendez-vous
+        </Link>
+      }
     >
-      {error && (
-        <div className="form-message error" role="alert">
-          {error}
-        </div>
-      )}
+      <Message>{error}</Message>
 
       {isLoading ? (
-        <p className="route-loading">Chargement…</p>
+        <Loading />
       ) : (
         <>
-          <section className="dashboard-panel appointments-panel">
+          <section className="panel">
             <div className="panel-heading">
-              <div>
-                <h2>À venir</h2>
-                <p>Vos prochaines consultations.</p>
-              </div>
+              <h2>À venir</h2>
             </div>
 
             {upcoming.length === 0 ? (
-              <p>Aucun rendez-vous à venir.</p>
+              <EmptyState icon={CalendarBlankIcon} title="Aucun rendez-vous à venir" />
             ) : (
-              <div className="appointment-list">
-                {upcoming.map((appointment) => (
-                  <AppointmentRow
-                    key={appointment.id}
-                    appointment={appointment}
-                    onCancel={handleCancel}
-                    isCancelling={cancellingId === appointment.id}
-                  />
-                ))}
-              </div>
+              <ul className="row-list">{upcoming.map(renderRow)}</ul>
             )}
           </section>
 
-          <section className="dashboard-panel appointments-panel">
-            <div className="panel-heading">
-              <div>
+          {past.length > 0 && (
+            <section className="panel">
+              <div className="panel-heading">
                 <h2>Historique</h2>
-                <p>Rendez-vous passés, terminés ou annulés.</p>
               </div>
-            </div>
-
-            {past.length === 0 ? (
-              <p>Aucun rendez-vous dans l'historique.</p>
-            ) : (
-              <div className="appointment-list">
-                {past.map((appointment) => (
-                  <div key={appointment.id}>
-                    <AppointmentRow
-                      appointment={appointment}
-                      onCancel={handleCancel}
-                      isCancelling={cancellingId === appointment.id}
-                      onOpenReview={handleOpenReview}
-                      isReviewFormOpen={reviewFormId === appointment.id}
-                    />
-
-                    {reviewFormId === appointment.id && (
-                      <ReviewForm
-                        rating={reviewRating}
-                        onRatingChange={setReviewRating}
-                        comment={reviewComment}
-                        onCommentChange={setReviewComment}
-                        onSubmit={() => handleSubmitReview(appointment.id)}
-                        onCancel={handleCancelReview}
-                        isSubmitting={isSubmittingReview}
-                        error={reviewError}
-                      />
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
+              <ul className="row-list">{past.map(renderRow)}</ul>
+            </section>
+          )}
         </>
       )}
     </DashboardLayout>

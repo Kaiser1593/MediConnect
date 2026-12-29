@@ -17,6 +17,9 @@ coverage/
 backend/uploads/avatars/*
 !backend/uploads/avatars/.gitkeep
 
+# Documents médicaux : jamais dans le dépôt.
+backend/private/
+
 # Logs
 *.log
 npm-debug.log*

@@ -36,4 +36,13 @@ const markAsRead = async (id, userId) => {
   return result.affectedRows > 0;
 };
 
-module.exports = { create, getByUserId, markAsRead };
+const markAllAsRead = async (userId) => {
+  const [result] = await pool.query(
+    "UPDATE notifications SET lue = TRUE WHERE utilisateur_id = ? AND lue = FALSE",
+    [userId],
+  );
+
+  return result.affectedRows;
+};
+
+module.exports = { create, getByUserId, markAsRead, markAllAsRead };

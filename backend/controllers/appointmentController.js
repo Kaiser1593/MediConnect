@@ -126,7 +126,25 @@ const completeAppointment = async (req, res, next) => {
   }
 };
 
+const downloadCalendar = async (req, res, next) => {
+  try {
+    const calendar = await appointmentService.getAppointmentCalendar(
+      req.user,
+      req.params.id,
+    );
+
+    res.setHeader("Content-Type", "text/calendar; charset=utf-8");
+    res.setHeader("Content-Disposition", 'attachment; filename="rendez-vous.ics"');
+    res.setHeader("Cache-Control", "private, no-store");
+
+    return res.status(200).send(calendar);
+  } catch (error) {
+    return next(error);
+  }
+};
+
 module.exports = {
+  downloadCalendar,
   createAppointment,
   getMyDashboard,
   listMyAppointments,

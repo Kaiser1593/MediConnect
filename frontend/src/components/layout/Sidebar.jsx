@@ -1,64 +1,50 @@
 // src/components/layout/Sidebar.jsx
-// Navigation latérale des trois espaces protégés (patient, médecin,
-// administrateur), extraite de DashboardLayout.jsx : celui-ci garde
-// l'état (ouverture mobile, ref pour le piège de focus) et la logique de
-// déconnexion, Sidebar n'est responsable que de l'affichage.
+// Navigation latérale des trois espaces protégés. DashboardLayout garde
+// l'état (ouverture mobile, piège de focus) et la déconnexion.
 
-import { Link, NavLink } from "react-router-dom";
+import { NavLink } from "react-router-dom";
+import { SignOutIcon, XIcon } from "@phosphor-icons/react";
 
-const getLinkClass = ({ isActive }) =>
-  isActive ? "sidebar-link active" : "sidebar-link";
+import Logo from "../common/Logo";
 
-function Sidebar({ role, menu, isMobileMenuOpen, sidebarRef, onClose, onLogout }) {
+function Sidebar({ menu, isMobileMenuOpen, sidebarRef, onClose, onLogout }) {
   return (
     <>
       {isMobileMenuOpen && (
         <div className="sidebar-backdrop" onClick={onClose} aria-hidden="true" />
       )}
 
-      <aside
-        ref={sidebarRef}
-        className={`sidebar${isMobileMenuOpen ? " mobile-open" : ""}`}
-      >
+      <aside ref={sidebarRef} className={`sidebar${isMobileMenuOpen ? " mobile-open" : ""}`}>
         <div className="sidebar-top">
-          <Link to="/" className="sidebar-logo" onClick={onClose}>
-            Medi<span>Connect</span>
-          </Link>
+          <Logo onClick={onClose} />
 
           <button
             type="button"
-            className="sidebar-close"
+            className="icon-button sidebar-close"
             onClick={onClose}
             aria-label="Fermer le menu"
           >
-            ✕
+            <XIcon size={20} aria-hidden="true" />
           </button>
         </div>
 
-        <nav className="sidebar-navigation">
-          <p className="sidebar-section-title">{role}</p>
-
-          {menu.map((item) => (
+        <nav className="sidebar-navigation" aria-label="Navigation principale">
+          {menu.map(({ path, label, icon: Icon }) => (
             <NavLink
-              key={item.path}
-              to={item.path}
-              className={getLinkClass}
+              key={path}
+              to={path}
+              className={({ isActive }) => `sidebar-link${isActive ? " active" : ""}`}
               onClick={onClose}
             >
-              <span>{item.icon}</span>
-              {item.label}
+              <Icon size={21} aria-hidden="true" />
+              {label}
             </NavLink>
           ))}
         </nav>
 
-        <div className="sidebar-help">
-          <strong>Besoin d’aide ?</strong>
-          <p>Notre assistance est disponible pour vous accompagner.</p>
-          <button type="button">Contacter l’assistance</button>
-        </div>
-
-        <button type="button" className="sidebar-logout" onClick={onLogout}>
-          Déconnexion
+        <button type="button" className="sidebar-link sidebar-logout" onClick={onLogout}>
+          <SignOutIcon size={21} aria-hidden="true" />
+          Se déconnecter
         </button>
       </aside>
     </>

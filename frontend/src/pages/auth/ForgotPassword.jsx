@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
+import Message from "../../components/common/Message";
+import AuthLayout from "../../components/layout/AuthLayout";
 import api from "../../services/api";
 
 function ForgotPassword() {
@@ -35,65 +37,44 @@ function ForgotPassword() {
   };
 
   return (
-    <section className="auth-page">
-      <div className="auth-container">
-        <div className="auth-information">
-          <p className="section-label">Mot de passe oublié</p>
+    <AuthLayout
+      title="Un oubli, ça arrive."
+      intro="Indiquez votre adresse e-mail : si un compte y est associé, vous recevrez un lien pour choisir un nouveau mot de passe, valable une heure."
+      formTitle="Réinitialiser mon mot de passe"
+    >
+      <Message type={message.type}>{message.text}</Message>
 
-          <h1>Récupérez l’accès à votre compte</h1>
+      {!isSent && (
+        <form className="form" onSubmit={handleSubmit}>
+          <div className="form-group">
+            <label htmlFor="email">Adresse e-mail</label>
 
-          <p>
-            Indiquez votre adresse e-mail : si un compte MediConnect y est
-            associé, vous recevrez un lien pour choisir un nouveau mot de
-            passe.
-          </p>
-        </div>
-
-        <div className="auth-card">
-          <div className="auth-card-heading">
-            <h2>Réinitialiser mon mot de passe</h2>
-            <p>Valable une heure après réception de l’e-mail.</p>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              placeholder="exemple@email.fr"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              autoComplete="email"
+              required
+            />
           </div>
 
-          {message.text && (
-            <div className={`form-message ${message.type}`} role="alert">
-              {message.text}
-            </div>
-          )}
+          <button
+            type="submit"
+            className="button button-primary"
+            disabled={isLoading}
+          >
+            {isLoading ? "Envoi en cours..." : "Envoyer le lien"}
+          </button>
+        </form>
+      )}
 
-          {!isSent && (
-            <form className="auth-form" onSubmit={handleSubmit}>
-              <div className="form-group">
-                <label htmlFor="email">Adresse e-mail</label>
-
-                <input
-                  id="email"
-                  name="email"
-                  type="email"
-                  placeholder="exemple@email.fr"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  autoComplete="email"
-                  required
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="auth-submit-button"
-                disabled={isLoading}
-              >
-                {isLoading ? "Envoi en cours..." : "Envoyer le lien"}
-              </button>
-            </form>
-          )}
-
-          <p className="auth-switch">
-            <Link to="/connexion">Retour à la connexion</Link>
-          </p>
-        </div>
-      </div>
-    </section>
+      <p className="auth-switch">
+        <Link to="/connexion">Retour à la connexion</Link>
+      </p>
+    </AuthLayout>
   );
 }
 

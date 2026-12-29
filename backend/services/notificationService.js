@@ -7,8 +7,19 @@
 
 const notificationModel = require("../models/notificationModel");
 
-const formatWhen = (scheduledOn, startTime) =>
-  `${scheduledOn} à ${startTime.slice(0, 5)}`;
+// "2026-08-20" + "09:30:00" => "jeudi 20 août 2026 à 9 h 30".
+const formatWhen = (scheduledOn, startTime) => {
+  const date = new Date(`${scheduledOn}T00:00:00Z`).toLocaleDateString("fr-FR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  const [hours, minutes] = startTime.split(":");
+
+  return `${date} à ${Number(hours)} h ${minutes}`;
+};
 
 const notify = async ({ userId, appointmentId, type, title, message }) => {
   try {
@@ -121,6 +132,33 @@ const notifyAppointmentRescheduled = async ({
   ]);
 };
 
+// La veille du rendez-vous (voir reminderService).
+const notifyAppointmentReminder = ({
+  patientUserId,
+  appointmentId,
+  doctorName,
+  scheduledOn,
+  startTime,
+}) =>
+  notify({
+    userId: patientUserId,
+    appointmentId,
+    type: "appointment_reminder",
+    title: "Rendez-vous demain",
+    message: `Rappel : vous avez rendez-vous avec ${doctorName} ${formatWhen(scheduledOn, startTime)}.`,
+  });
+
+// Le nom du fichier n'est pas repris : il peut révéler une information
+// de santé, alors qu'une notification s'affiche partout dans l'interface.
+const notifyDocumentAvailable = ({ patientUserId, appointmentId, doctorName }) =>
+  notify({
+    userId: patientUserId,
+    appointmentId,
+    type: "document_available",
+    title: "Nouveau document",
+    message: `${doctorName} vous a transmis un document. Retrouvez-le dans « Mes documents ».`,
+  });
+
 // Notifications de l'utilisateur connecté, pour la cloche de notifications.
 const listMyNotifications = (userId) => notificationModel.getByUserId(userId);
 
@@ -129,7 +167,14 @@ const listMyNotifications = (userId) => notificationModel.getByUserId(userId);
 const markNotificationAsRead = (userId, notificationId) =>
   notificationModel.markAsRead(notificationId, userId);
 
+const markAllNotificationsAsRead = (userId) =>
+  notificationModel.markAllAsRead(userId);
+
 module.exports = {
+  formatWhen,
+  notifyAppointmentReminder,
+  notifyDocumentAvailable,
+  markAllNotificationsAsRead,
   notifyAppointmentCreated,
   notifyAppointmentConfirmed,
   notifyAppointmentCancelled,

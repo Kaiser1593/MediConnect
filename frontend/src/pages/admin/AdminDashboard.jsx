@@ -2,145 +2,126 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import DashboardLayout from "../../components/layout/DashboardLayout";
+import DataTable from "../../components/common/DataTable";
+import EmptyState from "../../components/common/EmptyState";
+import Loading from "../../components/common/Loading";
+import Message from "../../components/common/Message";
+import StatusBadge from "../../components/common/StatusBadge";
+import { ROLE_LABELS } from "../../config/navigation";
 import api from "../../services/api";
+import { formatRelativeTime, formatTimestamp } from "../../utils/format";
+import { EVENT_LABELS } from "../../utils/securityEvents";
 
-const ROLE_LABELS = {
-  patient: "Patient",
-  doctor: "Médecin",
-  admin: "Administrateur",
-};
+const USER_COLUMNS = [
+  { label: "Utilisateur", isTitle: true, render: (item) => `${item.firstname} ${item.lastname}` },
+  { label: "Adresse e-mail", render: (item) => item.email },
+  { label: "Rôle", render: (item) => ROLE_LABELS[item.role] || item.role },
+  { label: "Inscription", render: (item) => formatTimestamp(item.created_at) },
+  {
+    label: "Statut",
+    render: (item) => (
+      <StatusBadge status={item.is_active ? "confirmed" : "cancelled"}>
+        {item.is_active ? "Actif" : "Désactivé"}
+      </StatusBadge>
+    ),
+  },
+];
 
-const ACTIVITY_ICONS = {
-  LOGIN_SUCCESS: "○",
-  LOGIN_FAILED: "!",
-  REGISTER: "＋",
-  PASSWORD_CHANGED: "⚙",
-  PASSWORD_RESET_REQUESTED: "⚙",
-  PASSWORD_RESET: "⚙",
-  ACCESS_DENIED: "!",
-  DOCTOR_APPROVED: "✓",
-  DOCTOR_REVOKED: "!",
-  USER_STATUS_CHANGED: "○",
-  ACCOUNT_ANONYMIZED: "!",
-};
+function RegistrationsChart() {
+  const [months, setMonths] = useState(6);
+  const [series, setSeries] = useState(null);
+  const [hasError, setHasError] = useState(false);
 
-const ACTIVITY_TITLES = {
-  LOGIN_SUCCESS: "Connexion",
-  LOGIN_FAILED: "Connexion échouée",
-  REGISTER: "Nouvel utilisateur",
-  PASSWORD_CHANGED: "Mot de passe modifié",
-  PASSWORD_RESET_REQUESTED: "Réinitialisation demandée",
-  PASSWORD_RESET: "Mot de passe réinitialisé",
-  ACCESS_DENIED: "Accès refusé",
-  DOCTOR_APPROVED: "Médecin validé",
-  DOCTOR_REVOKED: "Validation médecin révoquée",
-  USER_STATUS_CHANGED: "Statut modifié",
-  ACCOUNT_ANONYMIZED: "Compte supprimé",
-};
+  useEffect(() => {
+    let isCurrent = true;
 
-const formatDate = (isoDate) =>
-  new Date(isoDate).toLocaleDateString("fr-FR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
+    api
+      .get("/admin/stats/registrations", { params: { months } })
+      .then((response) => {
+        if (!isCurrent) return;
+        setSeries(response.data.series);
+        setHasError(false);
+      })
+      .catch(() => {
+        if (isCurrent) setHasError(true);
+      });
 
-// Reprend les vrais événements de security_logs plutôt que des exemples
-// écrits en dur : les horodatages y sont réels, donc affichés en relatif.
-const formatRelativeTime = (isoDate) => {
-  const diffMinutes = Math.max(
-    Math.round((Date.now() - new Date(isoDate).getTime()) / 60000),
-    0,
+    return () => {
+      isCurrent = false;
+    };
+  }, [months]);
+
+  const max = Math.max(1, ...(series || []).map((entry) => entry.count));
+
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <h2>Nouvelles inscriptions</h2>
+        <select
+          value={months}
+          onChange={(event) => setMonths(Number(event.target.value))}
+          aria-label="Période affichée"
+        >
+          <option value={1}>Dernier mois</option>
+          <option value={3}>3 derniers mois</option>
+          <option value={6}>6 derniers mois</option>
+        </select>
+      </div>
+
+      {hasError ? (
+        <Message>Impossible de charger les inscriptions.</Message>
+      ) : !series ? (
+        <Loading />
+      ) : series.every((entry) => entry.count === 0) ? (
+        <EmptyState title="Aucune inscription sur cette période" />
+      ) : (
+        <ul className="bar-chart">
+          {series.map((entry, index) => (
+            <li key={`${entry.label}-${index}`}>
+              <strong>{entry.count}</strong>
+              <div className="bar-track" aria-hidden="true">
+                <div className="bar" style={{ height: `${(entry.count / max) * 100}%` }} />
+              </div>
+              <span>{entry.label}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
-
-  if (diffMinutes < 1) return "à l'instant";
-  if (diffMinutes < 60) return `il y a ${diffMinutes} min`;
-
-  const diffHours = Math.round(diffMinutes / 60);
-  if (diffHours < 24) return `il y a ${diffHours} h`;
-
-  return `il y a ${Math.round(diffHours / 24)} j`;
-};
+}
 
 function AdminDashboard() {
-  const menu = [
-    { label: "Tableau de bord", path: "/admin/dashboard", icon: "⌂" },
-    { label: "Patients", path: "/admin/patients", icon: "○" },
-    { label: "Médecins", path: "/admin/medecins", icon: "＋" },
-    { label: "Rendez-vous", path: "/admin/rendez-vous", icon: "□" },
-    { label: "Statistiques", path: "/admin/statistiques", icon: "▥" },
-    { label: "Journaux", path: "/admin/journaux", icon: "≡" },
-    { label: "Paramètres", path: "/admin/parametres", icon: "⚙" },
-  ];
-
-  const [stats, setStats] = useState(null);
-  const [users, setUsers] = useState([]);
-  const [pendingDoctors, setPendingDoctors] = useState([]);
-  const [recentLogs, setRecentLogs] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [approvingId, setApprovingId] = useState(null);
 
-  // reloadIndex change relance l'effet : c'est ainsi que handleApprove
-  // déclenche un nouveau chargement après avoir validé un médecin.
+  // Incrémenté après une validation pour relancer le chargement.
   const [reloadIndex, setReloadIndex] = useState(0);
 
-  // Chargement séparé du reste du tableau de bord : changer de période
-  // ne doit pas faire clignoter toute la page, seulement le graphique.
-  const [registrationMonths, setRegistrationMonths] = useState(6);
-  const [registrationSeries, setRegistrationSeries] = useState([]);
-  const [isChartLoading, setIsChartLoading] = useState(true);
-
   useEffect(() => {
-    const loadDashboard = async () => {
-      setIsLoading(true);
-      setError("");
-
-      try {
-        const [statsResponse, usersResponse, pendingResponse, logsResponse] =
-          await Promise.all([
-            api.get("/admin/stats"),
-            api.get("/admin/users", { params: { limit: 5 } }),
-            api.get("/admin/doctors/pending"),
-            api.get("/admin/logs", { params: { limit: 4 } }),
-          ]);
-
-        setStats(statsResponse.data.stats);
-        setUsers(usersResponse.data.users);
-        setPendingDoctors(pendingResponse.data.doctors);
-        setRecentLogs(logsResponse.data.logs);
-      } catch {
-        setError("Impossible de charger les données du tableau de bord.");
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    loadDashboard();
+    Promise.all([
+      api.get("/admin/stats"),
+      api.get("/admin/users", { params: { limit: 5 } }),
+      api.get("/admin/doctors/pending"),
+      api.get("/admin/logs", { params: { limit: 5 } }),
+    ])
+      .then(([stats, users, pending, logs]) =>
+        setData({
+          stats: stats.data.stats,
+          users: users.data.users,
+          pendingDoctors: pending.data.doctors,
+          logs: logs.data.logs,
+        }),
+      )
+      .catch(() => setError("Impossible de charger les données du tableau de bord."));
   }, [reloadIndex]);
 
-  useEffect(() => {
-    const loadRegistrationStats = async () => {
-      setIsChartLoading(true);
-
-      try {
-        const response = await api.get("/admin/stats/registrations", {
-          params: { months: registrationMonths },
-        });
-        setRegistrationSeries(response.data.series);
-      } catch {
-        setRegistrationSeries([]);
-      } finally {
-        setIsChartLoading(false);
-      }
-    };
-
-    loadRegistrationStats();
-  }, [registrationMonths]);
-
   const handleApprove = async (doctorId) => {
+    setApprovingId(doctorId);
+    setError("");
+
     try {
-      setApprovingId(doctorId);
       await api.patch(`/admin/doctors/${doctorId}/approve`);
       setReloadIndex((previous) => previous + 1);
     } catch {
@@ -150,217 +131,106 @@ function AdminDashboard() {
     }
   };
 
+  const pendingColumns = [
+    { label: "Médecin", isTitle: true, render: (item) => `Dr ${item.firstname} ${item.lastname}` },
+    { label: "Adresse e-mail", render: (item) => item.email },
+    { label: "Ville", render: (item) => item.city || "Non renseignée" },
+    { label: "Inscription", render: (item) => formatTimestamp(item.created_at) },
+    {
+      label: "Action",
+      isAction: true,
+      render: (item) => (
+        <button
+          type="button"
+          className="button button-primary button-small"
+          disabled={approvingId === item.id}
+          onClick={() => handleApprove(item.id)}
+        >
+          {approvingId === item.id ? "Validation…" : "Valider"}
+        </button>
+      ),
+    },
+  ];
+
   return (
-    <DashboardLayout
-      role="Administration"
-      title="Tableau de bord administrateur"
-      subtitle="Supervisez l’activité globale de MediConnect."
-      menu={menu}
-    >
-      {error && (
-        <div className="form-message error" role="alert">
-          {error}
-        </div>
-      )}
+    <DashboardLayout title="Vue d’ensemble">
+      <Message>{error}</Message>
 
-      {isLoading ? (
-        <p className="route-loading">Chargement…</p>
-      ) : (
+      {!data && !error && <Loading />}
+
+      {data && (
         <>
-          <section className="dashboard-statistics">
-            <article className="stat-card">
-              <div className="stat-icon">○</div>
-              <div>
-                <span>Utilisateurs inscrits</span>
-                <strong>{stats.totalUsers}</strong>
-                <p>Tous rôles confondus</p>
-              </div>
-            </article>
+          <dl className="figures">
+            <div>
+              <dt>utilisateurs</dt>
+              <dd>{data.stats.totalUsers}</dd>
+            </div>
+            <div>
+              <dt>médecins validés</dt>
+              <dd>{data.stats.approvedDoctors}</dd>
+            </div>
+            <div>
+              <dt>rendez-vous acceptés</dt>
+              <dd>{data.stats.totalAppointments}</dd>
+            </div>
+          </dl>
 
-            <article className="stat-card">
-              <div className="stat-icon">＋</div>
-              <div>
-                <span>Médecins validés</span>
-                <strong>{stats.approvedDoctors}</strong>
-                <p>{stats.pendingDoctors} validation(s) en attente</p>
-              </div>
-            </article>
-
-            <article className="stat-card">
-              <div className="stat-icon">□</div>
-              <div>
-                <span>Rendez-vous planifiés</span>
-                <strong>{stats.totalAppointments}</strong>
-                <p>Acceptés par un médecin, toutes périodes</p>
-              </div>
-            </article>
-
-            <article className="stat-card">
-              <div className="stat-icon">!</div>
-              <div>
-                <span>Médecins en attente</span>
-                <strong>{stats.pendingDoctors}</strong>
-                <p>À valider</p>
-              </div>
-            </article>
-          </section>
-
-          <section className="admin-overview">
-            <article className="dashboard-panel admin-chart">
-              <div className="panel-heading">
-                <div>
-                  <h2>Évolution des inscriptions</h2>
-                  <p>Nombre de nouveaux utilisateurs, chiffres réels.</p>
-                </div>
-
-                <select
-                  value={registrationMonths}
-                  onChange={(event) => setRegistrationMonths(Number(event.target.value))}
-                  aria-label="Période affichée"
-                >
-                  <option value={1}>Dernier mois</option>
-                  <option value={3}>3 derniers mois</option>
-                  <option value={6}>6 derniers mois</option>
-                </select>
-              </div>
-
-              {isChartLoading ? (
-                <p className="route-loading">Chargement…</p>
-              ) : registrationSeries.every((entry) => entry.count === 0) ? (
-                <p>Aucune inscription sur cette période.</p>
-              ) : (
-                <div className="registrations-chart">
-                  {(() => {
-                    const maxCount = Math.max(1, ...registrationSeries.map((entry) => entry.count));
-
-                    return registrationSeries.map((entry, index) => (
-                      <div
-                        key={`${entry.label}-${index}`}
-                        style={{ height: `${Math.max((entry.count / maxCount) * 100, 4)}%` }}
-                      >
-                        <strong>{entry.count}</strong>
-                        <span>{entry.label}</span>
-                      </div>
-                    ));
-                  })()}
-                </div>
-              )}
-            </article>
-
-            <aside className="dashboard-panel activity-panel">
-              <div className="panel-heading">
-                <div>
-                  <h2>Activité récente</h2>
-                  <p>Dernières actions sur la plateforme.</p>
-                </div>
-              </div>
-
-              {recentLogs.length === 0 ? (
-                <p>Aucune activité récente.</p>
-              ) : (
-                <div className="activity-list">
-                  {recentLogs.map((log) => (
-                    <div key={log.id}>
-                      <span className="activity-icon">
-                        {ACTIVITY_ICONS[log.event_type] || "○"}
-                      </span>
-                      <p>
-                        <strong>{ACTIVITY_TITLES[log.event_type] || log.event_type}</strong>
-                        <small>
-                          {log.firstname ? `${log.firstname} ${log.lastname} · ` : ""}
-                          {formatRelativeTime(log.created_at)}
-                        </small>
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </aside>
-          </section>
-
-          <section className="dashboard-panel admin-users-panel">
+          <section className="panel">
             <div className="panel-heading">
               <div>
-                <h2>Médecins en attente de validation</h2>
-                <p>Ces comptes n’apparaissent pas encore publiquement.</p>
+                <h2>Médecins à valider</h2>
+                <p>Ils n’apparaissent pas encore dans les recherches.</p>
               </div>
-
-              <Link to="/admin/medecins" className="outline-button">
-                Voir tous les médecins
+              <Link to="/admin/medecins" className="text-button">
+                Tous les médecins
               </Link>
             </div>
 
-            {pendingDoctors.length === 0 ? (
-              <p>Aucun médecin en attente de validation.</p>
+            {data.pendingDoctors.length === 0 ? (
+              <EmptyState title="Aucune demande en attente" />
             ) : (
-              <div className="admin-table">
-                <div className="admin-table-header">
-                  <span>Médecin</span>
-                  <span>Adresse e-mail</span>
-                  <span>Ville</span>
-                  <span>Inscription</span>
-                  <span>Action</span>
-                </div>
-
-                {pendingDoctors.map((doctor) => (
-                  <div className="admin-table-row" key={doctor.id}>
-                    <strong>
-                      Dr {doctor.firstname} {doctor.lastname}
-                    </strong>
-                    <span>{doctor.email}</span>
-                    <span>{doctor.city || "—"}</span>
-                    <span>{formatDate(doctor.created_at)}</span>
-
-                    <button
-                      type="button"
-                      className="outline-button"
-                      disabled={approvingId === doctor.id}
-                      onClick={() => handleApprove(doctor.id)}
-                    >
-                      {approvingId === doctor.id ? "Validation…" : "Valider"}
-                    </button>
-                  </div>
-                ))}
-              </div>
+              <DataTable
+                caption="Médecins à valider"
+                columns={pendingColumns}
+                rows={data.pendingDoctors}
+              />
             )}
           </section>
 
-          <section className="dashboard-panel admin-users-panel">
+          <div className="split-layout">
+            <RegistrationsChart />
+
+            <section className="panel">
+              <div className="panel-heading">
+                <h2>Activité récente</h2>
+                <Link to="/admin/journaux" className="text-button">
+                  Journaux
+                </Link>
+              </div>
+
+              {data.logs.length === 0 ? (
+                <EmptyState title="Aucune activité récente" />
+              ) : (
+                <ul className="activity-list">
+                  {data.logs.map((log) => (
+                    <li key={log.id}>
+                      <strong>{EVENT_LABELS[log.event_type] || log.event_type}</strong>
+                      <span>
+                        {log.firstname && `${log.firstname} ${log.lastname}, `}
+                        {formatRelativeTime(log.created_at)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+
+          <section className="panel">
             <div className="panel-heading">
-              <div>
-                <h2>Derniers utilisateurs inscrits</h2>
-                <p>Comptes récemment créés sur MediConnect, tous rôles confondus.</p>
-              </div>
+              <h2>Derniers inscrits</h2>
             </div>
-
-            <div className="admin-table">
-              <div className="admin-table-header">
-                <span>Utilisateur</span>
-                <span>Adresse e-mail</span>
-                <span>Rôle</span>
-                <span>Inscription</span>
-                <span>Statut</span>
-              </div>
-
-              {users.map((user) => (
-                <div className="admin-table-row" key={user.id}>
-                  <strong>
-                    {user.firstname} {user.lastname}
-                  </strong>
-                  <span>{user.email}</span>
-                  <span>{ROLE_LABELS[user.role] || user.role}</span>
-                  <span>{formatDate(user.created_at)}</span>
-
-                  <span
-                    className={`status-badge ${
-                      user.is_active ? "confirmed" : "pending"
-                    }`}
-                  >
-                    {user.is_active ? "Actif" : "Inactif"}
-                  </span>
-                </div>
-              ))}
-            </div>
+            <DataTable caption="Derniers inscrits" columns={USER_COLUMNS} rows={data.users} />
           </section>
         </>
       )}

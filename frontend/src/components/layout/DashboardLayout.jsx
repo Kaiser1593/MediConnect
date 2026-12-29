@@ -1,49 +1,39 @@
 // src/components/layout/DashboardLayout.jsx
 // Layout commun aux trois espaces protégés (patient, médecin, administrateur).
-// La sidebar affiche le menu et le rôle passés en props par la page appelante.
+// Le menu est choisi selon le rôle de l'utilisateur connecté (config/navigation.js).
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { ListIcon } from "@phosphor-icons/react";
 
+import NotificationBell from "./NotificationBell";
 import Sidebar from "./Sidebar";
 import Avatar from "../common/Avatar";
 import useAuth from "../../hooks/useAuth";
+import { MENUS, ROLE_LABELS } from "../../config/navigation";
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
-// Libellé affiché sous le nom de l'utilisateur.
-// Distinct de la prop "role", qui sert de titre à la sidebar
-// ("Espace médecin") et ne convient pas à cet emplacement.
-const ROLE_LABELS = {
-  patient: "Patient",
-  doctor: "Médecin",
-  admin: "Administrateur",
-};
-
-function DashboardLayout({ role, title, subtitle, menu, children }) {
+function DashboardLayout({ title, subtitle, actions, children }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const sidebarRef = useRef(null);
   const menuToggleRef = useRef(null);
 
-  const fullName = user ? `${user.firstname} ${user.lastname}` : "";
-
-  const roleLabel = user ? ROLE_LABELS[user.role] || "" : "";
-
   const handleLogout = () => {
     logout();
     navigate("/connexion", { replace: true });
   };
 
-  const closeMobileMenu = () => {
+  const closeMobileMenu = useCallback(() => {
     setIsMobileMenuOpen(false);
     // Rend la main au bouton qui a ouvert le menu : un utilisateur au
     // clavier ne se retrouve jamais avec le focus perdu au milieu de la
     // page après une fermeture (Échap, clic sur un lien, sur le fond...).
     menuToggleRef.current?.focus();
-  };
+  }, []);
 
   // En dessous de 900px, la sidebar devient un panneau qui recouvre
   // l'écran plutôt que de disparaître (voir App.css) : sans ce contrôle,
@@ -96,13 +86,19 @@ function DashboardLayout({ role, title, subtitle, menu, children }) {
       sidebar.removeEventListener("transitionend", focusFirstElement);
       clearTimeout(fallbackFocusTimer);
     };
-  }, [isMobileMenuOpen]);
+  }, [isMobileMenuOpen, closeMobileMenu]);
+
+  // Déconnexion en cours : ProtectedRoute redirige au rendu suivant.
+  if (!user) return null;
 
   return (
     <div className="dashboard-layout">
+      <a href="#contenu" className="skip-link">
+        Aller au contenu
+      </a>
+
       <Sidebar
-        role={role}
-        menu={menu}
+        menu={MENUS[user.role] || []}
         isMobileMenuOpen={isMobileMenuOpen}
         sidebarRef={sidebarRef}
         onClose={closeMobileMenu}
@@ -114,36 +110,43 @@ function DashboardLayout({ role, title, subtitle, menu, children }) {
           <button
             ref={menuToggleRef}
             type="button"
-            className="mobile-menu-toggle"
+            className="icon-button mobile-menu-toggle"
             onClick={() => setIsMobileMenuOpen(true)}
             aria-label="Ouvrir le menu"
             aria-expanded={isMobileMenuOpen}
           >
-            ☰
+            <ListIcon size={22} aria-hidden="true" />
           </button>
 
-          <div>
-            <p className="dashboard-label">{role}</p>
-            <h1>{title}</h1>
-            <span>{subtitle}</span>
-          </div>
-
           <div className="dashboard-user">
-            <div>
-              <strong>{fullName}</strong>
-              <span>{roleLabel}</span>
+            <NotificationBell role={user.role} />
+
+            <div className="dashboard-user-name">
+              <strong>
+                {user.firstname} {user.lastname}
+              </strong>
+              <span>{ROLE_LABELS[user.role]}</span>
             </div>
 
             <Avatar
-              avatarUrl={user?.avatar_url}
-              firstname={user?.firstname}
-              lastname={user?.lastname}
-              className="dashboard-avatar"
+              avatarUrl={user.avatar_url}
+              firstname={user.firstname}
+              lastname={user.lastname}
             />
           </div>
         </header>
 
-        <main className="dashboard-main">{children}</main>
+        <main className="dashboard-main" id="contenu" tabIndex={-1}>
+          <div className="page-heading">
+            <div>
+              <h1>{title}</h1>
+              {subtitle && <p>{subtitle}</p>}
+            </div>
+            {actions}
+          </div>
+
+          {children}
+        </main>
       </div>
     </div>
   );

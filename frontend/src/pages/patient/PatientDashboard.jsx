@@ -1,44 +1,98 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { CalendarPlusIcon, HeartIcon } from "@phosphor-icons/react";
 
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import Avatar from "../../components/common/Avatar";
+import DateTile from "../../components/common/DateTile";
+import EmptyState from "../../components/common/EmptyState";
+import Loading from "../../components/common/Loading";
+import Message from "../../components/common/Message";
+import StatusBadge from "../../components/common/StatusBadge";
 import useAuth from "../../hooks/useAuth";
+import useFavorites from "../../hooks/useFavorites";
 import api from "../../services/api";
+import { downloadCalendar } from "../../utils/download";
+import {
+  formatAddress,
+  formatCountdown,
+  formatLongDate,
+  formatTime,
+} from "../../utils/format";
 
-const menu = [
-  { label: "Tableau de bord", path: "/patient/dashboard", icon: "⌂" },
-  { label: "Rechercher un médecin", path: "/patient/medecins", icon: "＋" },
-  { label: "Mes rendez-vous", path: "/patient/rendez-vous", icon: "□" },
-  { label: "Mon profil", path: "/patient/profil", icon: "○" },
-];
+function NextVisit({ appointment, onError }) {
+  if (!appointment) {
+    return (
+      <section className="next-visit">
+        <div>
+          <h2>Aucun rendez-vous prévu</h2>
+          <p className="next-visit-lead">
+            Cherchez un médecin par spécialité ou par ville et réservez parmi ses créneaux
+            libres.
+          </p>
+        </div>
+        <Link to="/patient/medecins" className="button button-accent">
+          Trouver un médecin
+        </Link>
+      </section>
+    );
+  }
 
-const STATUS_LABELS = {
-  pending: "En attente",
-  confirmed: "Confirmé",
-  completed: "Terminé",
-  cancelled: "Annulé",
-};
+  const address = formatAddress(appointment);
 
-const formatDate = (isoDate) =>
-  new Date(isoDate).toLocaleDateString("fr-FR", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
+  const handleCalendar = () =>
+    downloadCalendar(appointment.id).catch(() =>
+      onError("Le fichier d’agenda n’a pas pu être téléchargé. Réessayez."),
+    );
 
-const formatTime = (time) => time.slice(0, 5).replace(":", " h ");
+  return (
+    <section className="next-visit" aria-label="Votre prochain rendez-vous">
+      <div>
+        <p className="next-visit-countdown">{formatCountdown(appointment.scheduled_on)}</p>
+        <h2>
+          {formatLongDate(appointment.scheduled_on)} à {formatTime(appointment.start_time)}
+        </h2>
 
-const daysUntil = (isoDate) => {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const target = new Date(isoDate);
-  target.setHours(0, 0, 0, 0);
-  return Math.round((target - today) / (1000 * 60 * 60 * 24));
-};
+        <div className="person">
+          <Avatar
+            avatarUrl={appointment.avatar_url}
+            firstname={appointment.firstname}
+            lastname={appointment.lastname}
+            size="large"
+          />
+          <div>
+            <strong>{appointment.doctor_name}</strong>
+            <span>{appointment.specialty || "Spécialité non renseignée"}</span>
+            {address && <span>{address}</span>}
+          </div>
+        </div>
+
+        {appointment.status === "pending" && (
+          <p className="next-visit-lead">
+            Le médecin n’a pas encore confirmé. Vous recevrez une notification dès sa réponse.
+          </p>
+        )}
+      </div>
+
+      <div className="next-visit-actions">
+        <button type="button" className="button button-accent" onClick={handleCalendar}>
+          <CalendarPlusIcon size={20} aria-hidden="true" />
+          Ajouter à mon agenda
+        </button>
+        <Link
+          to={`/patient/reservation/${appointment.doctor_id}?replanifier=${appointment.id}`}
+          className="button button-on-dark"
+        >
+          Déplacer
+        </Link>
+      </div>
+    </section>
+  );
+}
 
 function PatientDashboard() {
   const { user } = useAuth();
+  const { favorites, isLoading: isLoadingFavorites, error: favoritesError } = useFavorites();
 
   const [stats, setStats] = useState(null);
   const [appointments, setAppointments] = useState([]);
@@ -46,215 +100,114 @@ function PatientDashboard() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const loadDashboard = async () => {
-      setIsLoading(true);
-      setError("");
-
-      try {
-        const response = await api.get("/appointments/me");
+    api
+      .get("/appointments/me")
+      .then((response) => {
         setStats(response.data.stats);
         setAppointments(response.data.appointments);
-      } catch {
-        setError("Impossible de charger vos rendez-vous.");
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    loadDashboard();
+      })
+      .catch(() => setError("Impossible de charger vos rendez-vous."))
+      .finally(() => setIsLoading(false));
   }, []);
 
-  const nextAppointment = appointments[0] || null;
+  const [nextAppointment, ...followingAppointments] = appointments;
 
   return (
-    <DashboardLayout
-      role="Espace patient"
-      title={`Bonjour ${user.firstname} 👋`}
-      subtitle="Voici un aperçu de votre espace personnel."
-      menu={menu}
-    >
-      {error && (
-        <div className="form-message error" role="alert">
-          {error}
-        </div>
-      )}
+    <DashboardLayout title={`Bonjour ${user.firstname}`}>
+      <Message>{error}</Message>
 
-      {isLoading ? (
-        <p className="route-loading">Chargement…</p>
-      ) : (
+      {isLoading && <Loading />}
+
+      {stats && (
         <>
-          <section className="dashboard-statistics">
-            <article className="stat-card">
-              <div className="stat-icon">□</div>
-              <div>
-                <span>Rendez-vous à venir</span>
-                <strong>{stats.upcoming}</strong>
-                <p>Sur {stats.total} au total</p>
-              </div>
-            </article>
+          <NextVisit appointment={nextAppointment} onError={setError} />
 
-            <article className="stat-card">
-              <div className="stat-icon">✓</div>
-              <div>
-                <span>Consultations terminées</span>
-                <strong>{stats.completed}</strong>
-                <p>Toutes périodes confondues</p>
-              </div>
-            </article>
-
-            <article className="stat-card">
-              <div className="stat-icon">!</div>
-              <div>
-                <span>Rendez-vous annulés</span>
-                <strong>{stats.cancelled}</strong>
-                <p>Toutes périodes confondues</p>
-              </div>
-            </article>
-
-            <article className="stat-card">
-              <div className="stat-icon">♡</div>
-              <div>
-                <span>Total des rendez-vous</span>
-                <strong>{stats.total}</strong>
-                <p>Depuis la création du compte</p>
-              </div>
-            </article>
-          </section>
-
-          <section className="dashboard-grid">
-            <article className="dashboard-panel appointments-panel">
+          <div className="split-layout">
+            <section className="panel">
               <div className="panel-heading">
-                <div>
-                  <h2>Prochains rendez-vous</h2>
-                  <p>Vos consultations médicales planifiées.</p>
-                </div>
-
-                <Link to="/patient/rendez-vous" className="outline-button">
-                  Voir tous
+                <h2>Ensuite</h2>
+                <Link to="/patient/rendez-vous" className="text-button">
+                  Tous mes rendez-vous
                 </Link>
               </div>
 
-              {appointments.length === 0 ? (
-                <p>Aucun rendez-vous à venir pour le moment.</p>
+              {followingAppointments.length === 0 ? (
+                <EmptyState title="Rien d’autre de prévu">
+                  {stats.completed > 0 &&
+                    `Vous avez déjà ${stats.completed} consultation${
+                      stats.completed > 1 ? "s terminées" : " terminée"
+                    }.`}
+                </EmptyState>
               ) : (
-                <div className="appointment-list">
-                  {appointments.map((appointment) => (
-                    <div className="appointment-row" key={appointment.id}>
-                      <div className="appointment-doctor">
-                        <Avatar
-                          avatarUrl={appointment.avatar_url}
-                          firstname={appointment.firstname}
-                          lastname={appointment.lastname}
-                        />
-
+                <ul className="row-list">
+                  {followingAppointments.map((appointment) => (
+                    <li className="row" key={appointment.id}>
+                      <DateTile date={appointment.scheduled_on} />
+                      <span className="row-time">{formatTime(appointment.start_time)}</span>
+                      <div className="person">
                         <div>
                           <strong>{appointment.doctor_name}</strong>
                           <span>{appointment.specialty || "Spécialité non renseignée"}</span>
                         </div>
                       </div>
-
-                      <div className="appointment-date">
-                        <strong>{formatDate(appointment.scheduled_on)}</strong>
-                        <span>{formatTime(appointment.start_time)}</span>
-                      </div>
-
-                      <span
-                        className={`status-badge ${
-                          appointment.status === "confirmed" ? "confirmed" : "pending"
-                        }`}
-                      >
-                        {STATUS_LABELS[appointment.status]}
-                      </span>
-                    </div>
+                      <StatusBadge status={appointment.status} />
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
-            </article>
+            </section>
 
-            <aside className="dashboard-panel next-appointment">
+            <section className="panel">
               <div className="panel-heading">
-                <div>
-                  <h2>Prochain rendez-vous</h2>
-                  <p>
-                    {nextAppointment
-                      ? daysUntil(nextAppointment.scheduled_on) === 0
-                        ? "Aujourd’hui"
-                        : `Dans ${daysUntil(nextAppointment.scheduled_on)} jour${
-                            daysUntil(nextAppointment.scheduled_on) > 1 ? "s" : ""
-                          }`
-                      : "Aucun rendez-vous prévu"}
-                  </p>
-                </div>
+                <h2>Mes médecins favoris</h2>
               </div>
 
-              {nextAppointment ? (
-                <>
-                  <div className="next-doctor">
-                    <Avatar
-                      avatarUrl={nextAppointment.avatar_url}
-                      firstname={nextAppointment.firstname}
-                      lastname={nextAppointment.lastname}
-                      size="large"
-                    />
-
-                    <div>
-                      <h3>{nextAppointment.doctor_name}</h3>
-                      <p>{nextAppointment.specialty || "Spécialité non renseignée"}</p>
-                    </div>
-                  </div>
-
-                  <div className="next-details">
-                    <div>
-                      <span>Date</span>
-                      <strong>{formatDate(nextAppointment.scheduled_on)}</strong>
-                    </div>
-
-                    <div>
-                      <span>Horaire</span>
-                      <strong>{formatTime(nextAppointment.start_time)}</strong>
-                    </div>
-                  </div>
-                </>
+              {isLoadingFavorites ? (
+                <Loading />
+              ) : favoritesError ? (
+                <Message>{favoritesError}</Message>
+              ) : favorites.length === 0 ? (
+                <EmptyState
+                  icon={HeartIcon}
+                  title="Aucun favori"
+                  action={
+                    <Link to="/patient/medecins" className="button button-secondary">
+                      Parcourir les médecins
+                    </Link>
+                  }
+                >
+                  Touchez le cœur à côté d’un médecin pour le retrouver ici.
+                </EmptyState>
               ) : (
-                <p>Prenez rendez-vous avec un professionnel de santé.</p>
+                <ul className="row-list">
+                  {favorites.map((doctor) => (
+                    <li className="row" key={doctor.doctor_id}>
+                      <div className="person">
+                        <Avatar
+                          avatarUrl={doctor.avatar_url}
+                          firstname={doctor.firstname}
+                          lastname={doctor.lastname}
+                        />
+                        <div>
+                          <strong>{doctor.full_name}</strong>
+                          <span>{doctor.specialty || "Spécialité non renseignée"}</span>
+                        </div>
+                      </div>
+                      <Link
+                        to={`/patient/reservation/${doctor.doctor_id}`}
+                        className="button button-secondary button-small"
+                        aria-label={`Réserver avec ${doctor.full_name}`}
+                      >
+                        Réserver
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
               )}
-
-              <Link to="/patient/medecins" className="primary-dashboard-button">
-                Rechercher un médecin
-              </Link>
-            </aside>
-          </section>
+            </section>
+          </div>
         </>
       )}
-
-      <section className="dashboard-panel quick-actions-panel">
-        <div className="panel-heading">
-          <div>
-            <h2>Actions rapides</h2>
-            <p>Accédez rapidement aux principales fonctionnalités.</p>
-          </div>
-        </div>
-
-        <div className="quick-actions">
-          <Link to="/patient/medecins">
-            <span>＋</span>
-            <strong>Prendre rendez-vous</strong>
-            <small>Rechercher un professionnel</small>
-          </Link>
-
-          <Link to="/patient/rendez-vous">
-            <span>□</span>
-            <strong>Mes rendez-vous</strong>
-            <small>Consulter votre historique</small>
-          </Link>
-
-          <Link to="/patient/profil">
-            <span>○</span>
-            <strong>Mettre à jour mon profil</strong>
-            <small>Modifier vos informations</small>
-          </Link>
-        </div>
-      </section>
     </DashboardLayout>
   );
 }

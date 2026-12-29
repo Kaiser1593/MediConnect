@@ -3,14 +3,9 @@ import { useEffect, useState } from "react";
 import DashboardLayout from "../../components/layout/DashboardLayout";
 import RgpdActions from "../../components/common/RgpdActions";
 import AvatarUploader from "../../components/common/AvatarUploader";
+import Loading from "../../components/common/Loading";
+import Message from "../../components/common/Message";
 import api from "../../services/api";
-
-const menu = [
-  { label: "Tableau de bord", path: "/patient/dashboard", icon: "⌂" },
-  { label: "Rechercher un médecin", path: "/patient/medecins", icon: "＋" },
-  { label: "Mes rendez-vous", path: "/patient/rendez-vous", icon: "□" },
-  { label: "Mon profil", path: "/patient/profil", icon: "○" },
-];
 
 const EMPTY_FORM = {
   firstname: "",
@@ -84,27 +79,20 @@ function PatientProfile() {
 
   return (
     <DashboardLayout
-      role="Espace patient"
       title="Mon profil"
-      subtitle="Gérez vos informations personnelles."
-      menu={menu}
     >
       {isLoading ? (
-        <p className="route-loading">Chargement…</p>
+        <Loading />
       ) : (
-        <section className="dashboard-panel">
+        <section className="panel">
           <AvatarUploader />
 
-          {message.text && (
-            <div className={`form-message ${message.type}`} role="alert">
-              {message.text}
-            </div>
-          )}
+          <Message type={message.type}>{message.text}</Message>
 
-          <form className="auth-form" onSubmit={handleSubmit}>
+          <form className="form" onSubmit={handleSubmit}>
             <div className="form-group">
-              <label>Adresse e-mail</label>
-              <input value={email} disabled />
+              <label htmlFor="email">Adresse e-mail</label>
+              <input id="email" value={email} disabled />
             </div>
 
             <div className="form-row">
@@ -204,7 +192,7 @@ function PatientProfile() {
 
             <button
               type="submit"
-              className="primary-dashboard-button"
+              className="button button-primary"
               disabled={isSaving}
             >
               {isSaving ? "Enregistrement…" : "Enregistrer"}

@@ -66,7 +66,7 @@ function AvatarUploader() {
         size="large"
       />
 
-      <div className="avatar-uploader-actions">
+      <div className="row-actions">
         <input
           type="file"
           accept="image/jpeg,image/png,image/webp"
@@ -76,14 +76,14 @@ function AvatarUploader() {
           id="avatar-file-input"
         />
 
-        <label htmlFor="avatar-file-input" className="outline-button">
+        <label htmlFor="avatar-file-input" className="button button-secondary">
           {isUploading ? "Envoi en cours…" : "Changer la photo"}
         </label>
 
         {user.avatar_url && (
           <button
             type="button"
-            className="text-button"
+            className="button button-quiet-danger"
             onClick={handleRemove}
             disabled={isUploading}
           >

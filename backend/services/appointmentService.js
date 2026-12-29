@@ -8,6 +8,7 @@ const patientModel = require("../models/patientModel");
 const appointmentModel = require("../models/appointmentModel");
 const notificationService = require("./notificationService");
 const cacheService = require("./cacheService");
+const { buildAppointmentCalendar } = require("../utils/calendar");
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -37,7 +38,14 @@ const makeError = (message, statusCode) => {
   return error;
 };
 
-const getTodayIso = () => new Date().toISOString().slice(0, 10);
+// Date locale, pas toISOString() : converti en UTC, "aujourd'hui" restait
+// la veille entre minuit et 1 h (2 h en été).
+const getTodayIso = () => {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+};
 
 // Calcule les créneaux libres d'un médecin pour une date donnée, en
 // croisant ses horaires récurrents avec les rendez-vous déjà pris.
@@ -491,7 +499,29 @@ const listMyPatients = async (userId) => {
   return appointmentModel.getDistinctPatientsForDoctor(doctor.id);
 };
 
+// Fichier .ics d'un rendez-vous, réservé à ses deux participants.
+const getAppointmentCalendar = async (user, appointmentId) => {
+  const appointment = await appointmentModel.getCalendarDetails(appointmentId);
+
+  if (!appointment) {
+    throw makeError("Rendez-vous introuvable.", 404);
+  }
+
+  const isPatient = appointment.patient_user_id === user.id;
+
+  if (!isPatient && appointment.doctor_user_id !== user.id) {
+    throw makeError("Ce rendez-vous ne vous appartient pas.", 403);
+  }
+
+  if (appointment.status === "cancelled") {
+    throw makeError("Un rendez-vous annulé ne peut pas être exporté.", 400);
+  }
+
+  return buildAppointmentCalendar(appointment, { forPatient: isPatient });
+};
+
 module.exports = {
+  getAppointmentCalendar,
   computeAvailableSlots,
   bookAppointment,
   getPatientDashboard,

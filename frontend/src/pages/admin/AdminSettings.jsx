@@ -1,17 +1,8 @@
 import { useState } from "react";
 
 import DashboardLayout from "../../components/layout/DashboardLayout";
+import Message from "../../components/common/Message";
 import api from "../../services/api";
-
-const menu = [
-  { label: "Tableau de bord", path: "/admin/dashboard", icon: "⌂" },
-  { label: "Patients", path: "/admin/patients", icon: "○" },
-  { label: "Médecins", path: "/admin/medecins", icon: "＋" },
-  { label: "Rendez-vous", path: "/admin/rendez-vous", icon: "□" },
-  { label: "Statistiques", path: "/admin/statistiques", icon: "▥" },
-  { label: "Journaux", path: "/admin/journaux", icon: "≡" },
-  { label: "Paramètres", path: "/admin/parametres", icon: "⚙" },
-];
 
 const EMPTY_FORM = {
   currentPassword: "",
@@ -56,12 +47,9 @@ function AdminSettings() {
 
   return (
     <DashboardLayout
-      role="Administration"
       title="Paramètres"
-      subtitle="Gérez la sécurité de votre compte."
-      menu={menu}
     >
-      <section className="dashboard-panel">
+      <section className="panel">
         <div className="panel-heading">
           <div>
             <h2>Changer mon mot de passe</h2>
@@ -69,13 +57,9 @@ function AdminSettings() {
           </div>
         </div>
 
-        {message.text && (
-          <div className={`form-message ${message.type}`} role="alert">
-            {message.text}
-          </div>
-        )}
+        <Message type={message.type}>{message.text}</Message>
 
-        <form className="auth-form" onSubmit={handleSubmit}>
+        <form className="form" onSubmit={handleSubmit}>
           <div className="form-group">
             <label htmlFor="currentPassword">Mot de passe actuel</label>
             <input
@@ -122,7 +106,7 @@ function AdminSettings() {
 
           <button
             type="submit"
-            className="primary-dashboard-button"
+            className="button button-primary"
             disabled={isSaving}
           >
             {isSaving ? "Enregistrement…" : "Mettre à jour le mot de passe"}

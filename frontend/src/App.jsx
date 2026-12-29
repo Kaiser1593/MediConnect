@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 
 import DemoLayout from "./components/layout/DemoLayout";
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -17,6 +17,7 @@ const PatientDashboard = lazy(() => import("./pages/patient/PatientDashboard"));
 const DoctorSearch = lazy(() => import("./pages/patient/DoctorSearch"));
 const AppointmentBooking = lazy(() => import("./pages/patient/AppointmentBooking"));
 const MyAppointments = lazy(() => import("./pages/patient/MyAppointments"));
+const MyDocuments = lazy(() => import("./pages/patient/MyDocuments"));
 const PatientProfile = lazy(() => import("./pages/patient/PatientProfile"));
 const DoctorDashboard = lazy(() => import("./pages/doctor/DoctorDashboard"));
 const MyAgenda = lazy(() => import("./pages/doctor/MyAgenda"));
@@ -116,6 +117,15 @@ function App() {
           element={
             <ProtectedRoute allowedRoles={["patient"]}>
               <MyAppointments />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/patient/documents"
+          element={
+            <ProtectedRoute allowedRoles={["patient"]}>
+              <MyDocuments />
             </ProtectedRoute>
           }
         />
@@ -238,6 +248,8 @@ function App() {
             </ProtectedRoute>
           }
         />
+
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </Suspense>
     </div>

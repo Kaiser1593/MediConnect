@@ -17,6 +17,14 @@ const pool = mysql.createPool({
   charset: "utf8mb4",
 });
 
+// "timezone: Z" dit à mysql2 que les dates échangées sont en UTC, mais ne
+// change pas le fuseau de MySQL lui-même. Sur un serveur réglé à l'heure
+// de Paris, NOW() était donc en avance d'une ou deux heures : un lien de
+// réinitialisation de mot de passe naissait déjà expiré.
+pool.pool.on("connection", (connection) => {
+  connection.query("SET time_zone = '+00:00'");
+});
+
 // Vérifie au démarrage que la base est bien joignable.
 const testConnection = async () => {
   try {

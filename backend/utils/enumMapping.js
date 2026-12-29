@@ -24,6 +24,19 @@ const STATUS_FROM_DB = {
 const GENDER_TO_DB = { female: "FEMININ", male: "MASCULIN", other: "AUTRE" };
 const GENDER_FROM_DB = { FEMININ: "female", MASCULIN: "male", AUTRE: "other" };
 
+const DOCUMENT_CATEGORY_TO_DB = {
+  prescription: "ORDONNANCE",
+  report: "COMPTE_RENDU",
+  certificate: "CERTIFICAT",
+  other: "AUTRE",
+};
+const DOCUMENT_CATEGORY_FROM_DB = {
+  ORDONNANCE: "prescription",
+  COMPTE_RENDU: "report",
+  CERTIFICAT: "certificate",
+  AUTRE: "other",
+};
+
 const accountStatusToDb = (isActive) => (isActive ? "ACTIF" : "SUSPENDU");
 const accountStatusFromDb = (statutCompte) => statutCompte === "ACTIF";
 
@@ -61,6 +74,8 @@ module.exports = {
   STATUS_FROM_DB,
   GENDER_TO_DB,
   GENDER_FROM_DB,
+  DOCUMENT_CATEGORY_TO_DB,
+  DOCUMENT_CATEGORY_FROM_DB,
   accountStatusToDb,
   accountStatusFromDb,
   EVENT_TYPE_TO_DB,

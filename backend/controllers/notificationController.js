@@ -37,4 +37,21 @@ const markNotificationAsRead = async (req, res, next) => {
   }
 };
 
-module.exports = { getMyNotifications, markNotificationAsRead };
+const markAllNotificationsAsRead = async (req, res, next) => {
+  try {
+    await notificationService.markAllNotificationsAsRead(req.user.id);
+
+    return res.status(200).json({
+      success: true,
+      message: "Toutes les notifications ont été marquées comme lues.",
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+module.exports = {
+  getMyNotifications,
+  markNotificationAsRead,
+  markAllNotificationsAsRead,
+};

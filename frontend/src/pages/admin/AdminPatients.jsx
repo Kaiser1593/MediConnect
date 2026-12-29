@@ -1,207 +1,110 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import DashboardLayout from "../../components/layout/DashboardLayout";
+import AdminList from "../../components/common/AdminList";
+import StatusBadge from "../../components/common/StatusBadge";
+import useAdminList from "../../hooks/useAdminList";
+import useConfirm from "../../hooks/useConfirm";
 import api from "../../services/api";
-
-const menu = [
-  { label: "Tableau de bord", path: "/admin/dashboard", icon: "⌂" },
-  { label: "Patients", path: "/admin/patients", icon: "○" },
-  { label: "Médecins", path: "/admin/medecins", icon: "＋" },
-  { label: "Rendez-vous", path: "/admin/rendez-vous", icon: "□" },
-  { label: "Statistiques", path: "/admin/statistiques", icon: "▥" },
-  { label: "Journaux", path: "/admin/journaux", icon: "≡" },
-  { label: "Paramètres", path: "/admin/parametres", icon: "⚙" },
-];
-
-const formatDate = (isoDate) =>
-  new Date(isoDate).toLocaleDateString("fr-FR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
+import { formatTimestamp, plural } from "../../utils/format";
 
 function AdminPatients() {
-  const [patients, setPatients] = useState([]);
-  const [pagination, setPagination] = useState({ page: 1, totalPages: 1 });
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [updatingId, setUpdatingId] = useState(null);
-  const [deletingId, setDeletingId] = useState(null);
+  const confirm = useConfirm();
+  const [busyId, setBusyId] = useState(null);
+  const list = useAdminList("/admin/users", "users", {
+    filters: { role: "patient" },
+    errorMessage: "Impossible de charger la liste des patients.",
+  });
 
-  useEffect(() => {
-    const loadPatients = async () => {
-      setIsLoading(true);
-      setError("");
-
-      try {
-        const response = await api.get("/admin/users", {
-          params: { page: pagination.page, limit: 10, role: "patient" },
-        });
-        setPatients(response.data.users);
-        setPagination(response.data.pagination);
-      } catch {
-        setError("Impossible de charger la liste des patients.");
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    loadPatients();
-  }, [pagination.page]);
-
-  const handleToggleStatus = async (targetPatient) => {
-    setUpdatingId(targetPatient.id);
-    setError("");
+  const run = async (id, action, fallbackMessage) => {
+    setBusyId(id);
+    list.setError("");
 
     try {
-      await api.patch(`/admin/users/${targetPatient.id}/status`, {
-        is_active: !targetPatient.is_active,
-      });
-
-      setPatients((previous) =>
-        previous.map((item) =>
-          item.id === targetPatient.id
-            ? { ...item, is_active: item.is_active ? 0 : 1 }
-            : item,
-        ),
-      );
-    } catch (submitError) {
-      setError(
-        submitError.response?.data?.message ||
-          "La mise à jour du statut a échoué.",
-      );
+      await action();
+    } catch (error) {
+      list.setError(error.response?.data?.message || fallbackMessage);
     } finally {
-      setUpdatingId(null);
+      setBusyId(null);
     }
   };
 
-  const handleDelete = async (targetPatient) => {
-    if (
-      !window.confirm(
-        `Supprimer définitivement le compte de ${targetPatient.firstname} ${targetPatient.lastname} ? Ses données personnelles seront anonymisées. Cette action est irréversible.`,
-      )
-    ) {
-      return;
-    }
+  const handleToggleStatus = (patient) =>
+    run(
+      patient.id,
+      async () => {
+        await api.patch(`/admin/users/${patient.id}/status`, { is_active: !patient.is_active });
+        list.updateRow(patient.id, { is_active: patient.is_active ? 0 : 1 });
+      },
+      "La mise à jour du statut a échoué.",
+    );
 
-    setDeletingId(targetPatient.id);
-    setError("");
+  const handleDelete = async (patient) => {
+    const isConfirmed = await confirm({
+      title: `Supprimer ${patient.firstname} ${patient.lastname} ?`,
+      message:
+        "Son compte, ses rendez-vous, ses avis et ses documents seront supprimés, y compris de l’agenda des médecins. Cette action est irréversible.",
+      confirmLabel: "Supprimer définitivement",
+    });
+    if (!isConfirmed) return;
 
-    try {
-      await api.delete(`/admin/users/${targetPatient.id}`);
-      setPatients((previous) => previous.filter((item) => item.id !== targetPatient.id));
-      setPagination((previous) => ({ ...previous, total: previous.total - 1 }));
-    } catch (submitError) {
-      setError(
-        submitError.response?.data?.message || "La suppression a échoué.",
-      );
-    } finally {
-      setDeletingId(null);
-    }
+    run(
+      patient.id,
+      async () => {
+        await api.delete(`/admin/users/${patient.id}`);
+        list.removeRow((row) => row.id === patient.id);
+      },
+      "La suppression a échoué.",
+    );
   };
+
+  const columns = [
+    { label: "Patient", isTitle: true, render: (item) => `${item.firstname} ${item.lastname}` },
+    { label: "Adresse e-mail", render: (item) => item.email },
+    { label: "Inscription", render: (item) => formatTimestamp(item.created_at) },
+    {
+      label: "Statut",
+      render: (item) => (
+        <StatusBadge status={item.is_active ? "confirmed" : "cancelled"}>
+          {item.is_active ? "Actif" : "Désactivé"}
+        </StatusBadge>
+      ),
+    },
+    {
+      label: "Actions",
+      isAction: true,
+      render: (item) => (
+        <div className="row-actions">
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            disabled={busyId === item.id}
+            onClick={() => handleToggleStatus(item)}
+          >
+            {item.is_active ? "Désactiver" : "Réactiver"}
+          </button>
+          <button
+            type="button"
+            className="button button-quiet-danger button-small"
+            disabled={busyId === item.id}
+            onClick={() => handleDelete(item)}
+          >
+            Supprimer
+          </button>
+        </div>
+      ),
+    },
+  ];
 
   return (
-    <DashboardLayout
-      role="Administration"
-      title="Patients"
-      subtitle="Gérez les comptes patients inscrits sur MediConnect."
-      menu={menu}
-    >
-      {error && (
-        <div className="form-message error" role="alert">
-          {error}
-        </div>
-      )}
-
-      <section className="dashboard-panel admin-users-panel">
-        <div className="panel-heading">
-          <div>
-            <h2>Tous les patients</h2>
-            <p>{pagination.total} patient(s) au total.</p>
-          </div>
-        </div>
-
-        {isLoading ? (
-          <p className="route-loading">Chargement…</p>
-        ) : (
-          <>
-            <div className="admin-table">
-              <div className="admin-table-header admin-table-header-patients">
-                <span>Patient</span>
-                <span>Adresse e-mail</span>
-                <span>Inscription</span>
-                <span>Statut</span>
-              </div>
-
-              {patients.map((item) => (
-                <div className="admin-table-row admin-table-row-patients" key={item.id}>
-                  <strong>
-                    {item.firstname} {item.lastname}
-                  </strong>
-                  <span>{item.email}</span>
-                  <span>{formatDate(item.created_at)}</span>
-
-                  <div className="admin-row-actions">
-                    <button
-                      type="button"
-                      className={
-                        item.is_active ? "cancel-button" : "outline-button"
-                      }
-                      disabled={updatingId === item.id || deletingId === item.id}
-                      onClick={() => handleToggleStatus(item)}
-                    >
-                      {updatingId === item.id
-                        ? "…"
-                        : item.is_active
-                          ? "Désactiver"
-                          : "Activer"}
-                    </button>
-
-                    <button
-                      type="button"
-                      className="cancel-button"
-                      disabled={updatingId === item.id || deletingId === item.id}
-                      onClick={() => handleDelete(item)}
-                    >
-                      {deletingId === item.id ? "…" : "Supprimer"}
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {pagination.totalPages > 1 && (
-              <div className="admin-pagination">
-                <button
-                  type="button"
-                  className="outline-button"
-                  disabled={pagination.page <= 1}
-                  onClick={() =>
-                    setPagination((previous) => ({ ...previous, page: previous.page - 1 }))
-                  }
-                >
-                  Précédent
-                </button>
-
-                <span>
-                  Page {pagination.page} / {pagination.totalPages}
-                </span>
-
-                <button
-                  type="button"
-                  className="outline-button"
-                  disabled={pagination.page >= pagination.totalPages}
-                  onClick={() =>
-                    setPagination((previous) => ({ ...previous, page: previous.page + 1 }))
-                  }
-                >
-                  Suivant
-                </button>
-              </div>
-            )}
-          </>
-        )}
-      </section>
+    <DashboardLayout title="Patients">
+      <AdminList
+        list={list}
+        caption="Patients inscrits"
+        summary={plural(list.total, "patient")}
+        columns={columns}
+        emptyTitle="Aucun patient inscrit"
+      />
     </DashboardLayout>
   );
 }
