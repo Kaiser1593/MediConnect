@@ -9,6 +9,13 @@ export const STATUS_LABELS = {
   cancelled: "Annulé",
 };
 
+export const REASON_LABELS = {
+  consultation: "Consultation générale",
+  "follow-up": "Consultation de suivi",
+  certificate: "Certificat médical",
+  urgent: "Douleur ou urgence relative",
+};
+
 export const DOCUMENT_CATEGORIES = {
   prescription: "Ordonnance",
   report: "Compte rendu",

@@ -12,6 +12,7 @@ import StatusBadge from "../../components/common/StatusBadge";
 import useAuth from "../../hooks/useAuth";
 import useFavorites from "../../hooks/useFavorites";
 import api from "../../services/api";
+import { useAppointmentsVersion } from "../../utils/appointmentEvents";
 import { downloadCalendar } from "../../utils/download";
 import {
   formatAddress,
@@ -99,6 +100,8 @@ function PatientDashboard() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
 
+  const appointmentsVersion = useAppointmentsVersion();
+
   useEffect(() => {
     api
       .get("/appointments/me")
@@ -108,7 +111,7 @@ function PatientDashboard() {
       })
       .catch(() => setError("Impossible de charger vos rendez-vous."))
       .finally(() => setIsLoading(false));
-  }, []);
+  }, [appointmentsVersion]);
 
   const [nextAppointment, ...followingAppointments] = appointments;
 

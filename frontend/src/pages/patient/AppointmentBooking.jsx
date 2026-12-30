@@ -11,6 +11,7 @@ import Message from "../../components/common/Message";
 import Rating from "../../components/common/Rating";
 import useFavorites from "../../hooks/useFavorites";
 import api from "../../services/api";
+import { REASON_LABELS } from "../../utils/appointments";
 import {
   formatAddress,
   formatDate,
@@ -20,13 +21,6 @@ import {
   getDateParts,
   toIsoDate,
 } from "../../utils/format";
-
-const REASON_LABELS = {
-  consultation: "Consultation générale",
-  "follow-up": "Consultation de suivi",
-  certificate: "Certificat médical",
-  urgent: "Douleur ou urgence relative",
-};
 
 const LAST_WEEK_INDEX = 7; // réservation possible jusqu'à 8 semaines à l'avance
 

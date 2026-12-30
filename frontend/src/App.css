@@ -576,7 +576,8 @@ input:disabled {
 
 .dashboard-main {
   max-width: 1240px;
-  padding: 36px clamp(18px, 4vw, 48px) 72px;
+  /* En bas : la place du bouton de l’assistant (chatbot.css). */
+  padding: 36px clamp(18px, 4vw, 48px) 96px;
 }
 
 .page-heading {

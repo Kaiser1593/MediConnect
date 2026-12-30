@@ -318,7 +318,8 @@
 }
 
 .footer {
-  padding: 34px clamp(20px, 6vw, 88px);
+  /* En bas : la place du bouton de l’assistant (chatbot.css). */
+  padding: 34px clamp(20px, 6vw, 88px) 88px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

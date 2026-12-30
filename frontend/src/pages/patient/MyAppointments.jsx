@@ -12,6 +12,7 @@ import Rating, { RatingInput } from "../../components/common/Rating";
 import StatusBadge from "../../components/common/StatusBadge";
 import useConfirm from "../../hooks/useConfirm";
 import api from "../../services/api";
+import { useAppointmentsVersion } from "../../utils/appointmentEvents";
 import { isActive, splitAppointments } from "../../utils/appointments";
 import { downloadCalendar } from "../../utils/download";
 import { daysUntil, formatLongDate, formatTime, plural } from "../../utils/format";
@@ -164,6 +165,7 @@ function MyAppointments() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [cancellingId, setCancellingId] = useState(null);
+  const appointmentsVersion = useAppointmentsVersion();
 
   useEffect(() => {
     api
@@ -171,7 +173,7 @@ function MyAppointments() {
       .then((response) => setAppointments(response.data.appointments))
       .catch(() => setError("Impossible de charger vos rendez-vous."))
       .finally(() => setIsLoading(false));
-  }, []);
+  }, [appointmentsVersion]);
 
   const updateAppointment = (id, changes) =>
     setAppointments((previous) =>

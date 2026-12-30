@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 
 import DemoLayout from "./components/layout/DemoLayout";
 import ProtectedRoute from "./components/ProtectedRoute";
+import Chatbot from "./chatbot/Chatbot";
 
 // Chargées à la demande : chaque page ne part sur le réseau que la
 // première fois qu'elle est visitée, au lieu de tout regrouper dans un
@@ -252,6 +253,8 @@ function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </Suspense>
+
+      <Chatbot />
     </div>
   );
 }
